@@ -1834,9 +1834,10 @@ class MainActivity : Activity() {
                 val atomic = AtomicFile(File(filesDir, "LeafSound-autosave.json"))
                 var stream: FileOutputStream? = null
                 try {
-                    stream = atomic.startWrite()
-                    stream.write(snapshot.toByteArray(Charsets.UTF_8))
-                    atomic.finishWrite(stream)
+                    val output = atomic.startWrite()
+                    stream = output
+                    output.write(snapshot.toByteArray(Charsets.UTF_8))
+                    atomic.finishWrite(output)
                 } catch (_: Exception) {
                     stream?.let { atomic.failWrite(it) }
                 }
