@@ -102,3 +102,15 @@ Ce dépôt constitue le point de départ documentaire. Les modules et fonctions 
 5. **P4 — sécurité :** coffre local optionnel pour projets et jetons, Android Keystore, permissions minimales, export chiffré facultatif et confirmation avant partage externe.
 
 L'instantané automatique est privé à l'application : il protège contre une fermeture ou une modification accidentelle, mais ne remplace pas une copie JSON exportée sur carte SD ou USB.
+
+
+## LeafSound 0.15.0 — audio et bibliothèque
+
+- Les nouveaux fichiers découverts dans le dossier SD sont ajoutés à la bibliothèque générale, jamais automatiquement à la playlist actuellement active.
+- Indexation des tags artiste, album, titre et durée exécutée en arrière-plan.
+- Navigation de la bibliothèque par artiste et album, recherche dans les titres, artistes et albums.
+- Détection indicative des doublons à partir du titre, de l'artiste et de la durée ; aucune suppression automatique.
+- Les sorties audio sont surveillées pendant que l'application est au premier plan ; les changements de périphérique déclenchent une actualisation de l'état.
+- Le lecteur reste fondé sur Media3 MediaSessionService, avec gestion de l'audio focus, du retrait casque et des commandes média Android/Bluetooth.
+
+L'indexation des tags dépend des métadonnées intégrées et des autorisations de lecture fournies par Android. Les fichiers sans tags exploitables restent accessibles par leur nom. La lecture Bluetooth réelle, les interruptions et la reprise doivent être validées sur les appareils cibles.
