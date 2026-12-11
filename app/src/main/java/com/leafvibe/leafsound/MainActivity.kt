@@ -332,6 +332,7 @@ class MainActivity : Activity() {
         page.addView(actionButton("＋ Ajouter des fichiers ponctuellement") { chooseAudio() })
         page.addView(actionButton("📁 Voir les emplacements des titres") { showStorageLocations() })
         page.addView(actionButton("♫ Indexer artistes, albums et doublons") { indexLibraryMetadata() })
+        page.addView(actionButton("☷ Explorer par artiste ou album") { showArtistAlbumBrowser() })
         searchField = EditText(this).apply {
             hint = "Rechercher un titre…"
             setHintTextColor(LeafColour.SAND_BROWN)
@@ -1715,17 +1716,36 @@ class MainActivity : Activity() {
         else if (tracks.isNotEmpty()) play(if (currentIndex <= 0) tracks.lastIndex else currentIndex - 1)
     }
 
+    private fun showArtistAlbumBrowser() {
+        val artists = audioTags.values.map { it.optString("artist").trim() }.filter { it.isNotBlank() }.distinct().sorted()
+        val albums = audioTags.values.map { it.optString("album").trim() }.filter { it.isNotBlank() }.distinct().sorted()
+        if (artists.isEmpty() && albums.isEmpty()) {
+            status.text = "Lance d'abord « Indexer artistes, albums et doublons » pour analyser les tags disponibles."
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Explorer la bibliothèque")
+            .setItems(arrayOf("Artistes (${artists.size})", "Albums (${albums.size})")) { _, choice ->
+                val values = if (choice == 0) artists else albums
+                val label = if (choice == 0) "Artistes" else "Albums"
+                AlertDialog.Builder(this).setTitle(label)
+                    .setItems(values.toTypedArray()) { _, selected ->
+                        searchField.setText(values[selected])
+                        status.text = "Bibliothèque filtrée par $label : ${values[selected]}"
+                    }.setNegativeButton("Fermer", null).show()
+            }.setNegativeButton("Annuler", null).show()
+    }
     private fun indexLibraryMetadata() {
         if (indexingMetadata) { status.text = "Indexation artiste/album déjà en cours…"; return }
         if (tracks.isEmpty()) { status.text = "Ajoute d'abord des musiques ou choisis ton dossier SD."; return }
         indexingMetadata = true
         val snapshot = tracks.toList()
+        val alreadyIndexed = audioTags.keys.toSet()
         status.text = "Indexation de ${snapshot.size} fichiers audio en arrière-plan…"
         downloadExecutor.execute {
             val indexed = linkedMapOf<String, JSONObject>()
             snapshot.forEach { uri ->
                 val key = uri.toString()
-                if (audioTags.containsKey(key)) return@forEach
+                if (key in alreadyIndexed) return@forEach
                 val tags = JSONObject()
                 val retriever = MediaMetadataRetriever()
                 try {
