@@ -10,7 +10,7 @@ android {
         applicationId = "com.leafvibe.leafsound"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
+        versionCode = 22
         versionName = "0.16.3"
     }
     compileOptions {
