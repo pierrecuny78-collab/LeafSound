@@ -409,11 +409,7 @@ class MainActivity : Activity() {
             })
         }
         page.addView(categorySearchField)
-        val playlistTools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        playlistTools.addView(actionButton("＋ Catégorie") { createTreeCategory() }, weightParams())
-        playlistTools.addView(actionButton("＋ Sous-catégorie") { createTreeSubcategory() }, weightParams())
-        playlistTools.addView(actionButton("♫ Associer playlists") { assignPlaylistsToSubcategory() }, weightParams())
-        page.addView(playlistTools)
+        page.addView(actionButton("＋ Créer une catégorie") { createTreeCategory() })
         universBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(universBox, android.view.ViewGroup.LayoutParams(-1, -2)) }
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -447,6 +443,7 @@ class MainActivity : Activity() {
                 text = "♫  $category"; textSize = 18f; setTextColor(LeafColour.PRIMARY)
                 setPadding(0, 0, 0, (6 * density).toInt())
             }, LinearLayout.LayoutParams(0, -2, 1f))
+            categoryHeader.addView(actionButton("＋") { createTreeSubcategory(category) })
             categoryHeader.addView(actionButton("⋮") { manageTreeCategory(category) })
             categoryCard.addView(categoryHeader)
 
@@ -465,11 +462,12 @@ class MainActivity : Activity() {
                 subHeader.addView(TextView(this).apply {
                     text = "▸  $subcategory"; textSize = 15f; setTextColor(LeafColour.WALNUT)
                 }, LinearLayout.LayoutParams(0, -2, 1f))
+                subHeader.addView(actionButton("＋ Playlist") { createTreePlaylist(category, subcategory) })
                 subHeader.addView(actionButton("⋮") { manageTreeSubcategory(category, subcategory) })
                 subRow.addView(subHeader)
                 val available = assignedPlaylists.filter { playlists.containsKey(it) }
                 if (available.isEmpty()) subRow.addView(TextView(this).apply {
-                    text = "Aucune playlist associée"; textSize = 12f; setTextColor(LeafColour.TEXT)
+                    text = "Aucune playlist ici. Crée-en une avec ＋ Playlist."; textSize = 12f; setTextColor(LeafColour.TEXT)
                 })
                 available.forEach { playlistName ->
                     val playlistRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -529,21 +527,61 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun createTreeSubcategory() {
-        val categoryNames = playlistTree.keys.toTypedArray()
-        if (categoryNames.isEmpty()) { createTreeCategory(); return }
-        AlertDialog.Builder(this).setTitle("Choisir la catégorie").setItems(categoryNames) { _, selected ->
-            val category = categoryNames[selected]
-            val field = EditText(this).apply { hint = "Ex. Trap, Deep House, Lo-Fi…" }
-            AlertDialog.Builder(this).setTitle("Nouvelle sous-catégorie").setView(field)
-                .setNegativeButton("Annuler", null).setPositiveButton("Créer") { _, _ ->
-                    val name = field.text.toString().trim()
-                    val subcategories = playlistTree[category] ?: return@setPositiveButton
-                    if (name.isNotBlank() && !subcategories.containsKey(name)) {
-                        subcategories[name] = linkedSetOf(); saveLibrary(); refreshUniversPage()
-                    } else if (name.isNotBlank()) status.text = "Cette sous-catégorie existe déjà."
-                }.show()
-        }.show()
+    private fun createTreeSubcategory(category: String) {
+        val field = EditText(this).apply { hint = "Ex. Phonk, Trap, Deep House…" }
+        AlertDialog.Builder(this).setTitle("Nouvelle sous-catégorie · $category").setView(field)
+            .setNegativeButton("Annuler", null).setPositiveButton("Créer") { _, _ ->
+                val name = field.text.toString().trim()
+                val subcategories = playlistTree[category] ?: return@setPositiveButton
+                if (name.isNotBlank() && !subcategories.containsKey(name)) {
+                    subcategories[name] = linkedSetOf()
+                    saveLibrary()
+                    refreshUniversPage()
+                } else if (name.isNotBlank()) status.text = "Cette sous-catégorie existe déjà."
+            }.show()
+    }
+
+    private fun createTreePlaylist(category: String, subcategory: String) {
+        editPlaylistName("Nouvelle playlist · $subcategory", "") { name ->
+            if (name.isBlank()) return@editPlaylistName
+            if (playlists.containsKey(name)) {
+                status.text = "Une playlist porte déjà ce nom. Choisis un nom différent."
+                return@editPlaylistName
+            }
+            playlists[name] = linkedSetOf()
+            playlistTree[category]?.getOrPut(subcategory) { linkedSetOf() }?.add(name)
+            activePlaylistName = name
+            filter = FILTER_PLAYLIST
+            saveLibrary()
+            refreshTracks()
+            refreshUniversPage()
+            choosePlaylistTracks(name)
+        }
+    }
+
+    private fun choosePlaylistTracks(name: String) {
+        val labels = names.toTypedArray()
+        if (labels.isEmpty()) {
+            status.text = "Playlist créée. Ajoute d'abord des morceaux à la bibliothèque."
+            return
+        }
+        val selected = playlists.getOrPut(name) { linkedSetOf() }
+        val checked = BooleanArray(tracks.size) { selected.contains(tracks[it].toString()) }
+        AlertDialog.Builder(this).setTitle("Ajouter des morceaux · $name")
+            .setMultiChoiceItems(labels, checked) { _, index, isChecked ->
+                if (isChecked) selected.add(tracks[index].toString())
+                else selected.remove(tracks[index].toString())
+            }
+            .setPositiveButton("Enregistrer") { _, _ ->
+                activePlaylistName = name
+                filter = FILTER_PLAYLIST
+                saveLibrary()
+                refreshTracks()
+                refreshUniversPage()
+                status.text = "Playlist « $name » mise à jour."
+            }
+            .setNegativeButton("Plus tard", null)
+            .show()
     }
 
     private fun assignPlaylistsToSubcategory() {
@@ -1610,9 +1648,19 @@ class MainActivity : Activity() {
                 saveLibrary()
                 refreshTracks()
             })
-            line.addView(actionButton(if (playlists[activePlaylistName]?.contains(uriKey) == true) "−" else "+") {
-                val selected = playlists.getOrPut(activePlaylistName) { linkedSetOf() }
-                if (!selected.add(uriKey)) selected.remove(uriKey)
+            line.addView(actionButton(if (filter.startsWith(CATEGORY_PREFIX)) {
+                if (categories[filter.removePrefix(CATEGORY_PREFIX)]?.contains(uriKey) == true) "−" else "+"
+            } else {
+                if (playlists[activePlaylistName]?.contains(uriKey) == true) "−" else "+"
+            }) {
+                if (filter.startsWith(CATEGORY_PREFIX)) {
+                    val categoryName = filter.removePrefix(CATEGORY_PREFIX)
+                    val selected = categories.getOrPut(categoryName) { linkedSetOf() }
+                    if (!selected.add(uriKey)) selected.remove(uriKey)
+                } else {
+                    val selected = playlists.getOrPut(activePlaylistName) { linkedSetOf() }
+                    if (!selected.add(uriKey)) selected.remove(uriKey)
+                }
                 saveLibrary()
                 refreshTracks()
             })
@@ -1667,7 +1715,7 @@ class MainActivity : Activity() {
                 FILTER_FAVORITES -> favorites.contains(key)
                 FILTER_RECENT -> lastPlayedAt.containsKey(key)
                 FILTER_RECOMMENDED -> favorites.contains(key) || (playCounts[key] ?: 0) > 0
-                else -> true
+                else -> if (filter.startsWith(CATEGORY_PREFIX)) categories[filter.removePrefix(CATEGORY_PREFIX)]?.contains(key) == true else true
             }
         }
         val queueIndexes = if (index in playlistIndexes) playlistIndexes else tracks.indices.toList()
