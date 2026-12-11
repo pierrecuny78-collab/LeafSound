@@ -1584,7 +1584,8 @@ class MainActivity : Activity() {
                 setPadding(0, 2, 0, 2)
             }
             val title = TextView(this).apply {
-                text = (if (index == currentIndex) "♫  " else "♪  ") + names[index] + "\n" + storageLabel(tracks[index])
+                val artist = audioTags[uriKey]?.optString("artist")?.takeIf { !it.isNullOrBlank() }
+                text = (if (index == currentIndex) "♫  " else "♪  ") + names[index] + "\n" + (artist ?: storageLabel(tracks[index]))
                 textSize = 13f
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -1648,9 +1649,16 @@ class MainActivity : Activity() {
             status.text = "Le lecteur se connecte encore…"
             return
         }
-        val playlistIndexes = if (filter == FILTER_PLAYLIST) tracks.indices.filter {
-            playlists[activePlaylistName]?.contains(tracks[it].toString()) == true
-        } else tracks.indices.toList()
+        val playlistIndexes = tracks.indices.filter { i ->
+            val key = tracks[i].toString()
+            when (filter) {
+                FILTER_PLAYLIST -> playlists[activePlaylistName]?.contains(key) == true
+                FILTER_FAVORITES -> favorites.contains(key)
+                FILTER_RECENT -> lastPlayedAt.containsKey(key)
+                FILTER_RECOMMENDED -> favorites.contains(key) || (playCounts[key] ?: 0) > 0
+                else -> true
+            }
+        }
         val queueIndexes = if (index in playlistIndexes) playlistIndexes else tracks.indices.toList()
         val queuePosition = queueIndexes.indexOf(index).coerceAtLeast(0)
         currentIndex = index
