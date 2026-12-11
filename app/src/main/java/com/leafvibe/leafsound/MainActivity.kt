@@ -218,6 +218,7 @@ class MainActivity : Activity() {
                         val activeUri = mediaItem?.localConfiguration?.uri
                         currentIndex = activeUri?.let { uri -> tracks.indexOf(uri) }?.takeIf { it >= 0 } ?: now
                         refreshTracks()
+                        refreshUniversPage()
                     }
                 }
                 controller?.addListener(playerListener!!)
@@ -358,7 +359,7 @@ class MainActivity : Activity() {
         page.addView(actionButton("🎧 Sortie audio / Bluetooth") { openAudioOutputSettings() })
         page.addView(actionButton("Filtrer les morceaux  ▾") { showTrackFilterMenu() })
         val playlistActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        playlistActions.addView(actionButton("📚 Bibliothèque / gérer") { showLibraryForPlaylist(activePlaylistName) }, weightParams())
+        playlistActions.addView(actionButton("📚 Bibliothèque / gérer") { managePlaylistContents(activePlaylistName) }, weightParams())
         playlistActions.addView(actionButton("▶ Lire cette playlist") { playActivePlaylist() }, weightParams())
         page.addView(playlistActions)
         page.addView(actionButton("♫ Voir le contenu de « $activePlaylistName »") { showActivePlaylistContents() })
@@ -672,6 +673,7 @@ class MainActivity : Activity() {
         refreshTracks()
         showPage(0)
         status.text = if (playingPlaylistName == target) "Morceaux de la playlist en cours · " + target else "Morceaux de la playlist sélectionnée · " + target
+        refreshUniversPage()
     }
 
     private fun choosePlaylistTracks(name: String) {
@@ -1063,6 +1065,7 @@ class MainActivity : Activity() {
         playingPlaylistName = activePlaylistName
         p.setMediaItems(items, 0, 0L); p.prepare(); p.play(); currentIndex = ids.first(); lastQueueIndex = 0
         status.text = "Lecture : " + activePlaylistName
+        refreshUniversPage()
     }
 
     private fun chooseSleepTimer() {
@@ -1827,8 +1830,12 @@ class MainActivity : Activity() {
                         val selected = playlists.getOrPut(activePlaylistName) { linkedSetOf() }
                         if (!selected.add(uriKey)) selected.remove(uriKey)
                     }
-                    if (!filter.startsWith(CATEGORY_PREFIX)) filter = FILTER_PLAYLIST
-                    saveLibrary(); refreshTracks()
+                    if (!filter.startsWith(CATEGORY_PREFIX) && filter != FILTER_ALL) filter = FILTER_PLAYLIST
+                    saveLibrary(); refreshTracks(); refreshUniversPage()
+                    status.text = if (filter == FILTER_ALL) {
+                        val action = if (isInCurrent) "retiré de" else "ajouté à"
+                        "Morceau $action « $activePlaylistName » · tu peux continuer à parcourir la bibliothèque."
+                    } else "Playlist « $activePlaylistName » mise à jour."
                 }
                 2 -> shareAudio(tracks[index], names[index])
                 3 -> AlertDialog.Builder(this)
