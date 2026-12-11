@@ -82,3 +82,23 @@ Ce dépôt constitue le point de départ documentaire. Les modules et fonctions 
 - Détection des sorties audio Bluetooth A2DP/BLE, filaires et USB ; la sélection de la sortie reste contrôlée par Android.
 - Bibliothèque organisée par catégorie, sous-catégorie et playlists associées, avec sauvegarde JSON.
 - Réglages d'aide pour les notifications Android et l'optimisation batterie Samsung.
+
+
+## LeafSound 0.14 — organisation et sauvegarde continue
+
+- Accès rapide aux favoris, aux écoutes récentes et aux recommandations locales (basées sur les favoris et le nombre d'écoutes, sans profilage distant).
+- Historique d'écoute et compteurs conservés localement.
+- Partage d'un fichier audio via la feuille de partage Android ; les droits de lecture du fichier sont transmis à l'application destinataire.
+- Lecture des métadonnées intégrées (artiste, album, titre, durée) pour les fichiers dont les tags sont accessibles ; les métadonnées absentes ne sont pas inventées.
+- Instantané JSON automatique privé dans le stockage interne de l'application à chaque sauvegarde de bibliothèque. L'export JSON vers un emplacement choisi reste disponible pour déplacer une sauvegarde hors du téléphone.
+- Le JSON conserve les URI et métadonnées de bibliothèque, pas les fichiers audio eux-mêmes. Les URI SAF et autorisations d'accès peuvent devoir être réattribuées sur un autre appareil.
+
+## Priorités de développement restantes
+
+1. **P0 — fiabilité du lecteur :** tests réels écran éteint, appels, navigation GPS, Bluetooth A2DP/BLE, reconnexion, casque et Android Auto ; reprise et file d'attente après interruption.
+2. **P1 — bibliothèque :** édition manuelle artiste/album, scan incrémental SD/USB, détection de doublons par empreinte, filtres et playlists intelligentes.
+3. **P2 — échange Leaf :** paquet d'échange versionné (JSON + fichiers audio sélectionnés), manifeste, empreintes SHA-256, aperçu avant import et détection de doublons. Ne jamais synchroniser des URI locales comme si elles étaient portables.
+4. **P3 — création :** projets LeafStudio indépendants de la lecture, sauvegarde automatique par projet, séquenceur, piano roll, instruments et export WAV/OGG. Les flux de services de streaming ne sont pas importables dans le mixeur.
+5. **P4 — sécurité :** coffre local optionnel pour projets et jetons, Android Keystore, permissions minimales, export chiffré facultatif et confirmation avant partage externe.
+
+L'instantané automatique est privé à l'application : il protège contre une fermeture ou une modification accidentelle, mais ne remplace pas une copie JSON exportée sur carte SD ou USB.
