@@ -355,7 +355,7 @@ class MainActivity : Activity() {
         page.addView(actionButton("🎧 Sortie audio / Bluetooth") { openAudioOutputSettings() })
         page.addView(actionButton("Filtrer les morceaux  ▾") { showTrackFilterMenu() })
         val playlistActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        playlistActions.addView(actionButton("＋ Ajouter / retirer des titres") { setFilter(FILTER_ALL) }, weightParams())
+        playlistActions.addView(actionButton("＋ Gérer les titres de la playlist") { choosePlaylistTracks(activePlaylistName) }, weightParams())
         playlistActions.addView(actionButton("▶ Lire cette playlist") { playActivePlaylist() }, weightParams())
         page.addView(playlistActions)
         val controls = LinearLayout(this).apply {
@@ -1693,6 +1693,7 @@ class MainActivity : Activity() {
                         val selected = playlists.getOrPut(activePlaylistName) { linkedSetOf() }
                         if (!selected.add(uriKey)) selected.remove(uriKey)
                     }
+                    if (!filter.startsWith(CATEGORY_PREFIX)) filter = FILTER_PLAYLIST
                     saveLibrary(); refreshTracks()
                 }
                 2 -> shareAudio(tracks[index], names[index])
