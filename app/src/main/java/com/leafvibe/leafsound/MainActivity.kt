@@ -622,16 +622,14 @@ class MainActivity : Activity() {
     }
 
     private fun showPlayingPlaylist() {
-        if (playingPlaylistName.isBlank() || !playlists.containsKey(playingPlaylistName)) {
-            status.text = "Aucune playlist musicale n'est actuellement lancée."
-            return
-        }
-        activePlaylistName = playingPlaylistName
+        val target = playingPlaylistName.takeIf { it.isNotBlank() && playlists.containsKey(it) } ?: activePlaylistName
+        if (!playlists.containsKey(target)) return
+        activePlaylistName = target
         filter = FILTER_PLAYLIST
         selectedPlaylistButton?.text = "♫ $activePlaylistName  ▾"
         refreshTracks()
         showPage(0)
-        status.text = "Morceaux de la playlist en cours · " + playingPlaylistName
+        status.text = if (playingPlaylistName == target) "Morceaux de la playlist en cours · " + target else "Morceaux de la playlist sélectionnée · " + target
     }
 
     private fun choosePlaylistTracks(name: String) {
@@ -651,6 +649,7 @@ class MainActivity : Activity() {
                 playlists[name] = selected
                 activePlaylistName = name
                 filter = FILTER_PLAYLIST
+                selectedPlaylistButton?.text = "♫ $name  ▾"
                 saveLibrary()
                 refreshTracks()
                 refreshUniversPage()
@@ -1836,12 +1835,15 @@ class MainActivity : Activity() {
         playCounts[playedKey] = (playCounts[playedKey] ?: 0) + 1
         lastPlayedAt[playedKey] = System.currentTimeMillis()
         val selectedTags = readAudioTags(tracks[index])
+        val playlistQueue = filter == FILTER_PLAYLIST
+        if (playlistQueue) playingPlaylistName = activePlaylistName
+        val queueArtist = if (playlistQueue) "LeafSound · Playlist · " + activePlaylistName else ""
         val items = queueIndexes.map { i ->
             val tags = audioTags[tracks[i].toString()] ?: JSONObject()
             MediaItem.Builder()
                 .setUri(tracks[i])
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(names[i])
-                    .setArtist(tags.optString("artist").ifBlank { if (i == index) selectedTags.optString("artist", "Artiste inconnu") else "Artiste inconnu" })
+                    .setArtist(if (playlistQueue) queueArtist else tags.optString("artist").ifBlank { if (i == index) selectedTags.optString("artist", "Artiste inconnu") else "Artiste inconnu" })
                     .setAlbumTitle(tags.optString("album").ifBlank { "Album inconnu" }).build())
                 .build()
         }
