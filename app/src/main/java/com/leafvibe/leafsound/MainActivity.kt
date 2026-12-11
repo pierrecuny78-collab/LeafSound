@@ -148,13 +148,17 @@ class MainActivity : Activity() {
                 device.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
                 device.type == AudioDeviceInfo.TYPE_USB_DEVICE
         }
-        val label = when {
-            active.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || (Build.VERSION.SDK_INT >= 31 && (it.type == AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)) } -> "Bluetooth connecté"
-            active.any { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET } -> "Casque filaire connecté"
-            active.any { it.type == AudioDeviceInfo.TYPE_USB_HEADSET || it.type == AudioDeviceInfo.TYPE_USB_DEVICE } -> "Audio USB connecté"
-            else -> "Haut-parleur du téléphone / sortie système"
+        val bluetooth = active.filter { device ->
+            device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                (Build.VERSION.SDK_INT >= 31 && (device.type == AudioDeviceInfo.TYPE_BLE_HEADSET || device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
         }
-        audioOutputStatus?.text = "Sortie audio : $label"
+        val label = when {
+            bluetooth.isNotEmpty() -> "Bluetooth détecté · " + bluetooth.joinToString { it.productName.toString() }
+            active.any { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET } -> "Casque filaire détecté"
+            active.any { it.type == AudioDeviceInfo.TYPE_USB_HEADSET || it.type == AudioDeviceInfo.TYPE_USB_DEVICE } -> "Audio USB détecté"
+            else -> "Sortie téléphone / sortie système"
+        }
+        audioOutputStatus?.text = "Sorties audio disponibles : $label"
     }
 
     private fun openAudioOutputSettings() {
@@ -709,13 +713,45 @@ class MainActivity : Activity() {
 
     private fun showNotificationSettings() {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        val showPlaylist = booleanArrayOf(prefs.getBoolean("notification_show_playlist", true))
-        AlertDialog.Builder(this).setTitle("Notification du lecteur")
-            .setMultiChoiceItems(arrayOf("Afficher le nom de la playlist dans les informations du morceau"), showPlaylist) { _, _, checked ->
-                prefs.edit().putBoolean("notification_show_playlist", checked).apply()
-            }
-            .setMessage("Les boutons précédent, lecture/pause et suivant sont fournis par la session multimédia Android et pilotent le même lecteur que LeafSound. Android garde la main sur l'apparence générale de la notification.")
-            .setPositiveButton("OK", null).show()
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 8) }
+        content.addView(android.widget.CheckBox(this).apply {
+            text = "Afficher la playlist dans la notification"
+            isChecked = prefs.getBoolean("notification_show_playlist", true)
+            setTextColor(LeafColour.WALNUT)
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("notification_show_playlist", checked).apply() }
+        })
+        content.addView(TextView(this).apply {
+            text = "COMMANDES MULTIMÉDIAS"
+            textSize = 12f; setTextColor(LeafColour.PRIMARY); setPadding(0, 12, 0, 4)
+        })
+        content.addView(TextView(this).apply {
+            text = "• Précédent, lecture/pause et suivant dans les notifications et sur l'écran verrouillé.\n" +
+                "• Playlist suivante et aléatoire dans les commandes supplémentaires compatibles.\n" +
+                "• Les boutons des écouteurs Bluetooth et autres commandes multimédias pilotent le même lecteur.\n" +
+                "• Toucher la notification rouvre LeafSound."
+            textSize = 13f; setTextColor(LeafColour.WALNUT)
+        })
+        content.addView(actionButton("Notifications Android") {
+            runCatching { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) }
+                .onFailure { openAppSystemSettings() }
+        })
+        content.addView(actionButton("Réglages batterie / arrière-plan") { openBatterySettings() })
+        content.addView(actionButton("Choisir la sortie Bluetooth") { openAudioOutputSettings() })
+        content.addView(TextView(this).apply {
+            text = "Android/Samsung peut limiter une application en veille profonde ou en économie d'énergie. Autorise LeafSound dans les réglages de batterie pour une lecture plus fiable. Les annonces vocales de Maps/Waze peuvent momentanément baisser le volume : c'est la gestion audio normale d'Android."
+            textSize = 12f; setTextColor(LeafColour.TEXT); setPadding(0, 12, 0, 4)
+        })
+        AlertDialog.Builder(this).setTitle("Notifications & arrière-plan").setView(content).setPositiveButton("Terminé", null).show()
+    }
+
+    private fun openAppSystemSettings() {
+        runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+            .onFailure { status.text = "Ouvre les paramètres Android de LeafSound." }
+    }
+
+    private fun openBatterySettings() {
+        runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+            .onFailure { openAppSystemSettings() }
     }
 
     private fun showSortSettings() {
