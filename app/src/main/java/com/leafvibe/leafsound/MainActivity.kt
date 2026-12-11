@@ -537,15 +537,15 @@ class MainActivity : Activity() {
     private fun assignPlaylistsToSubcategory() {
         val categoryNames = playlistTree.keys.toTypedArray()
         if (categoryNames.isEmpty()) { createTreeCategory(); return }
-        AlertDialog.Builder(this).setTitle("Choisir la catégorie").setItems(categoryNames) { _, categoryIndex ->
+        AlertDialog.Builder(this).setTitle("Choisir la catégorie").setItems(categoryNames) categorySelect@{ _, categoryIndex ->
             val category = categoryNames[categoryIndex]
             val subNames = playlistTree[category]?.keys?.toTypedArray() ?: emptyArray()
-            if (subNames.isEmpty()) { createTreeSubcategory(); return@setItems }
-            AlertDialog.Builder(this).setTitle("Choisir la sous-catégorie").setItems(subNames) { _, subIndex ->
+            if (subNames.isEmpty()) { createTreeSubcategory(); return@categorySelect }
+            AlertDialog.Builder(this).setTitle("Choisir la sous-catégorie").setItems(subNames) subcategorySelect@{ _, subIndex ->
                 val subcategory = subNames[subIndex]
                 val playlistNames = playlists.keys.toTypedArray()
-                if (playlistNames.isEmpty()) { createPlaylist(); return@setItems }
-                val assigned = playlistTree[category]?.get(subcategory) ?: linkedSetOf()
+                if (playlistNames.isEmpty()) { createPlaylist(); return@subcategorySelect }
+                val assigned = linkedSetOf<String>().apply { addAll(playlistTree[category]?.get(subcategory).orEmpty()) }
                 val checked = BooleanArray(playlistNames.size) { assigned.contains(playlistNames[it]) }
                 AlertDialog.Builder(this).setTitle("Playlists · $subcategory")
                     .setMultiChoiceItems(playlistNames, checked) { _, index, isChecked ->
