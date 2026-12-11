@@ -1,4 +1,5 @@
 name: Build LeafSound APK
+# CI verification for category and playlist navigation
 on:
   workflow_dispatch:
   push:
