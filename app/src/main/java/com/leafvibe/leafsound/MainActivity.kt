@@ -353,12 +353,7 @@ class MainActivity : Activity() {
         }
         page.addView(audioOutputStatus)
         page.addView(actionButton("🎧 Sortie audio / Bluetooth") { openAudioOutputSettings() })
-        val filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        filters.addView(actionButton("♥ Favoris") { setFilter(FILTER_FAVORITES) }, weightParams())
-        filters.addView(actionButton("◷ Récents") { setFilter(FILTER_RECENT) }, weightParams())
-        filters.addView(actionButton("✦ Recommandés") { setFilter(FILTER_RECOMMENDED) }, weightParams())
-        filters.addView(actionButton("♫ Playlist") { setFilter(FILTER_PLAYLIST) }, weightParams())
-        page.addView(filters)
+        page.addView(actionButton("Filtrer les morceaux  ▾") { showTrackFilterMenu() })
         val playlistActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         playlistActions.addView(actionButton("＋ Ajouter / retirer des titres") { setFilter(FILTER_ALL) }, weightParams())
         playlistActions.addView(actionButton("▶ Lire cette playlist") { playActivePlaylist() }, weightParams())
@@ -371,16 +366,6 @@ class MainActivity : Activity() {
         controls.addView(actionButton("▶ / ❚❚") { togglePlayback() }, weightParams())
         controls.addView(actionButton("⏭") { next() }, weightParams())
         page.addView(controls)
-        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        modes.addView(actionButton("Aléatoire") {
-            controller?.let { player ->
-                player.shuffleModeEnabled = !player.shuffleModeEnabled
-                status.text = "Lecture aléatoire : " + (if (player.shuffleModeEnabled) "activée" else "désactivée")
-            }
-        }, weightParams())
-        modes.addView(actionButton("Répéter") { chooseRepeat() }, weightParams())
-        modes.addView(actionButton("🌙 Minuteur") { chooseSleepTimer() }, weightParams())
-        page.addView(modes)
         tracksBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         addScrollable(page, tracksBox)
         return page
@@ -870,6 +855,28 @@ class MainActivity : Activity() {
                 showPage(0)
             }.setNeutralButton("Lire") { _, _ -> activePlaylistName = name; playActivePlaylist() }
             .setNegativeButton("Fermer", null).show()
+    }
+
+    private fun showTrackFilterMenu() {
+        val options = arrayOf("Playlist active", "Favoris", "Écoutes récentes", "Recommandés", "Toute la bibliothèque")
+        val selected = when (filter) {
+            FILTER_PLAYLIST -> 0
+            FILTER_FAVORITES -> 1
+            FILTER_RECENT -> 2
+            FILTER_RECOMMENDED -> 3
+            else -> 4
+        }
+        AlertDialog.Builder(this).setTitle("Afficher les morceaux")
+            .setSingleChoiceItems(options, selected) { dialog, which ->
+                setFilter(when (which) {
+                    0 -> FILTER_PLAYLIST
+                    1 -> FILTER_FAVORITES
+                    2 -> FILTER_RECENT
+                    3 -> FILTER_RECOMMENDED
+                    else -> FILTER_ALL
+                })
+                dialog.dismiss()
+            }.setNegativeButton("Fermer", null).show()
     }
 
     private fun showMusicSettings() {
