@@ -1331,6 +1331,15 @@ class MainActivity : Activity() {
             importedIcons.keys().forEach { name -> categoryIcons[name] = importedIcons.optString(name, "🎵") }
             val importedActiveCategory = root.optString("activeCategory")
             if (categories.containsKey(importedActiveCategory)) activeCategoryName = importedActiveCategory
+            root.optJSONObject("playCounts")?.let { counts ->
+                counts.keys().forEach { oldKey -> importedKeys[oldKey]?.let { playCounts[it] = counts.optInt(oldKey, 0) } }
+            }
+            root.optJSONObject("lastPlayedAt")?.let { recent ->
+                recent.keys().forEach { oldKey -> importedKeys[oldKey]?.let { lastPlayedAt[it] = recent.optLong(oldKey, 0L) } }
+            }
+            root.optJSONObject("audioMetadataCache")?.let { tags ->
+                tags.keys().forEach { oldKey -> importedKeys[oldKey]?.let { audioTags[it] = tags.optJSONObject(oldKey) ?: JSONObject() } }
+            }
             root.optJSONArray("connectServices")?.let { LeafConnectCatalog.restore(this, it) }
             val requestedActive = root.optString("activePlaylist")
             if (playlists.containsKey(requestedActive)) activePlaylistName = requestedActive
@@ -1648,12 +1657,13 @@ class MainActivity : Activity() {
         val playedKey = tracks[index].toString()
         playCounts[playedKey] = (playCounts[playedKey] ?: 0) + 1
         lastPlayedAt[playedKey] = System.currentTimeMillis()
+        val selectedTags = readAudioTags(tracks[index])
         val items = queueIndexes.map { i ->
-            val tags = readAudioTags(tracks[i])
+            val tags = audioTags[tracks[i].toString()] ?: JSONObject()
             MediaItem.Builder()
                 .setUri(tracks[i])
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(names[i])
-                    .setArtist(tags.optString("artist").ifBlank { "Artiste inconnu" })
+                    .setArtist(tags.optString("artist").ifBlank { if (i == index) selectedTags.optString("artist", "Artiste inconnu") else "Artiste inconnu" })
                     .setAlbumTitle(tags.optString("album").ifBlank { "Album inconnu" }).build())
                 .build()
         }
