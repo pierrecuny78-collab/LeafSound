@@ -96,6 +96,7 @@ class MainActivity : Activity() {
     private var playingPlaylistName = ""
     private val playlistFolderUris = linkedMapOf<String, String>()
     private var pendingPlaylistFolderName = ""
+    private var pendingAudioPlaylistName = ""
     private var repeatLimit = 0
     private var repeatCount = 0
     private var repeatScope = "none"
@@ -357,9 +358,10 @@ class MainActivity : Activity() {
         page.addView(actionButton("🎧 Sortie audio / Bluetooth") { openAudioOutputSettings() })
         page.addView(actionButton("Filtrer les morceaux  ▾") { showTrackFilterMenu() })
         val playlistActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        playlistActions.addView(actionButton("＋ Gérer les titres de la playlist") { managePlaylistContents(activePlaylistName) }, weightParams())
+        playlistActions.addView(actionButton("📚 Bibliothèque / gérer") { showLibraryForPlaylist(activePlaylistName) }, weightParams())
         playlistActions.addView(actionButton("▶ Lire cette playlist") { playActivePlaylist() }, weightParams())
         page.addView(playlistActions)
+        page.addView(actionButton("♫ Voir le contenu de « $activePlaylistName »") { showActivePlaylistContents() })
         val controls = LinearLayout(this).apply {
             gravity = Gravity.CENTER
             orientation = LinearLayout.HORIZONTAL
@@ -475,12 +477,17 @@ class MainActivity : Activity() {
                 })
                 available.forEach { playlistName ->
                     val playlistRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                    playlistRow.addView(actionButton("♫  $playlistName") {
-                        activatePlaylist(playlistName); showPage(0)
+                    val playlistState = when {
+                        playingPlaylistName == playlistName -> "  ▶ EN LECTURE"
+                        activePlaylistName == playlistName -> "  ✓ SÉLECTIONNÉE"
+                        else -> ""
+                    }
+                    playlistRow.addView(actionButton("♫  $playlistName$playlistState") {
+                        activatePlaylist(playlistName); showActivePlaylistContents()
                     }, LinearLayout.LayoutParams(0, -2, 1f))
                     playlistRow.addView(actionButton("📁") { choosePlaylistFolder(playlistName) })
                     playlistRow.addView(actionButton("▶") {
-                        activatePlaylist(playlistName); playActivePlaylist(); showPage(0)
+                        activatePlaylist(playlistName); playActivePlaylist(); showPage(0); refreshUniversPage()
                     })
                     subRow.addView(playlistRow)
                 }
@@ -577,15 +584,50 @@ class MainActivity : Activity() {
     }
 
     private fun managePlaylistContents(name: String) {
+        activatePlaylist(name)
         AlertDialog.Builder(this).setTitle("Contenu · $name")
-            .setItems(arrayOf("Choisir des morceaux dans la bibliothèque", "Choisir le dossier de cette playlist (SD)")) { _, choice ->
-                if (choice == 0) choosePlaylistTracks(name) else choosePlaylistFolder(name)
+            .setItems(arrayOf(
+                "Parcourir toute la bibliothèque et ajouter/retirer des titres",
+                "Ajouter des fichiers audio à cette playlist",
+                "Choisir / changer le dossier de cette playlist (SD)",
+                "Afficher uniquement les titres de cette playlist"
+            )) { _, choice ->
+                when (choice) {
+                    0 -> showLibraryForPlaylist(name)
+                    1 -> chooseAudio(name)
+                    2 -> choosePlaylistFolder(name)
+                    3 -> showActivePlaylistContents()
+                }
             }.setNegativeButton("Fermer", null).show()
     }
 
+    private fun showLibraryForPlaylist(name: String) {
+        if (!playlists.containsKey(name)) return
+        activatePlaylist(name)
+        filter = FILTER_ALL
+        if (::searchField.isInitialized) searchField.text.clear()
+        refreshTracks()
+        showPage(0)
+        status.text = "Bibliothèque complète · utilise ⋮ sur un morceau pour l'ajouter ou le retirer de « $name »."
+    }
+
+    private fun showActivePlaylistContents() {
+        filter = FILTER_PLAYLIST
+        if (::searchField.isInitialized) searchField.text.clear()
+        selectedPlaylistButton?.text = "♫ $activePlaylistName  ▾"
+        refreshTracks()
+        showPage(0)
+        status.text = "Contenu de la playlist sélectionnée · $activePlaylistName"
+    }
+
     private fun choosePlaylistFolder(name: String) {
+        if (!playlists.containsKey(name)) return
+        activatePlaylist(name)
         pendingPlaylistFolderName = name
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_PLAYLIST_FOLDER)
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, REQUEST_PLAYLIST_FOLDER)
     }
 
     private fun scanPlaylistFolder(name: String, folderUri: Uri) {
@@ -1600,7 +1642,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun chooseAudio() {
+    private fun chooseAudio(forPlaylist: String? = null) {
+        pendingAudioPlaylistName = forPlaylist.orEmpty()
+        if (forPlaylist != null) activatePlaylist(forPlaylist)
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
@@ -1618,7 +1662,8 @@ class MainActivity : Activity() {
         if (requestCode == REQUEST_IMPORT_JSON) { data.data?.let { readLibraryJson(it) }; return }
         if (requestCode == REQUEST_EXPORT_AUDIO_FOLDER) { data.data?.let { exportAudioToFolder(it) }; return }
         if (requestCode == REQUEST_PLAYLIST_FOLDER) { data.data?.let { uri ->
-            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            val grantFlags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            try { contentResolver.takePersistableUriPermission(uri, grantFlags or Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
             val target = pendingPlaylistFolderName.ifBlank { activePlaylistName }
             playlistFolderUris[target] = uri.toString()
             saveLibrary()
@@ -1643,6 +1688,8 @@ class MainActivity : Activity() {
         data.clipData?.let { clip ->
             for (i in 0 until clip.itemCount) selected.add(clip.getItemAt(i).uri)
         } ?: data.data?.let { selected.add(it) }
+        val targetPlaylist = pendingAudioPlaylistName.takeIf { it.isNotBlank() && playlists.containsKey(it) }
+        pendingAudioPlaylistName = ""
         var added = 0
         selected.forEach { uri ->
             try {
@@ -1653,11 +1700,20 @@ class MainActivity : Activity() {
                 names.add(queryDisplayName(uri))
                 added++
             }
+            if (targetPlaylist != null) playlists.getOrPut(targetPlaylist) { linkedSetOf() }.add(uri.toString())
         }
         saveLibrary()
-        filter = FILTER_ALL
+        if (targetPlaylist != null) {
+            activePlaylistName = targetPlaylist
+            filter = FILTER_PLAYLIST
+            selectedPlaylistButton?.text = "♫ $targetPlaylist  ▾"
+            refreshUniversPage()
+            status.text = "$added nouveau(x) fichier(s) ajouté(s) à la bibliothèque et à la playlist « $targetPlaylist »."
+        } else {
+            filter = FILTER_ALL
+            status.text = "$added nouveau(x) titre(s) ajouté(s) · ${tracks.size} au total"
+        }
         refreshTracks()
-        status.text = added.toString() + " nouveau(x) titre(s) ajouté(s) · " + tracks.size + " au total"
     }
 
     private fun queryDisplayName(uri: Uri): String {
