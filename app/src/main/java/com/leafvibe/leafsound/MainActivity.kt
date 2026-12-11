@@ -599,29 +599,6 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun assignPlaylistsToSubcategory() {
-        val categoryNames = playlistTree.keys.toTypedArray()
-        if (categoryNames.isEmpty()) { createTreeCategory(); return }
-        AlertDialog.Builder(this).setTitle("Choisir la catégorie").setItems(categoryNames) categorySelect@{ _, categoryIndex ->
-            val category = categoryNames[categoryIndex]
-            val subNames = playlistTree[category]?.keys?.toTypedArray() ?: emptyArray()
-            if (subNames.isEmpty()) { createTreeSubcategory(); return@categorySelect }
-            AlertDialog.Builder(this).setTitle("Choisir la sous-catégorie").setItems(subNames) subcategorySelect@{ _, subIndex ->
-                val subcategory = subNames[subIndex]
-                val playlistNames = playlists.keys.toTypedArray()
-                if (playlistNames.isEmpty()) { createPlaylist(); return@subcategorySelect }
-                val assigned = linkedSetOf<String>().apply { addAll(playlistTree[category]?.get(subcategory).orEmpty()) }
-                val checked = BooleanArray(playlistNames.size) { assigned.contains(playlistNames[it]) }
-                AlertDialog.Builder(this).setTitle("Playlists · $subcategory")
-                    .setMultiChoiceItems(playlistNames, checked) { _, index, isChecked ->
-                        if (isChecked) assigned.add(playlistNames[index]) else assigned.remove(playlistNames[index])
-                    }.setPositiveButton("Enregistrer") { _, _ ->
-                        playlistTree[category]?.set(subcategory, assigned); saveLibrary(); refreshUniversPage()
-                    }.setNegativeButton("Annuler", null).show()
-            }.show()
-        }.show()
-    }
-
     private fun manageTreeCategory(category: String) {
         AlertDialog.Builder(this).setTitle(category).setItems(arrayOf("Renommer", "Supprimer")) { _, choice ->
             if (choice == 0) {
