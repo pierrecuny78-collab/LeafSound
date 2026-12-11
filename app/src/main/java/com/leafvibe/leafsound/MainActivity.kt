@@ -93,6 +93,9 @@ class MainActivity : Activity() {
     private var pendingDownload: PendingDownload? = null
     private val downloadExecutor = Executors.newSingleThreadExecutor()
     private var activePlaylistName = "Ma playlist"
+    private var playingPlaylistName = ""
+    private val playlistFolderUris = linkedMapOf<String, String>()
+    private var pendingPlaylistFolderName = ""
     private var repeatLimit = 0
     private var repeatCount = 0
     private var repeatScope = "none"
@@ -208,10 +211,8 @@ class MainActivity : Activity() {
                         lastQueueIndex = now
                         val artistLabel = mediaItem?.mediaMetadata?.artist?.toString().orEmpty()
                         if (artistLabel.startsWith("LeafSound · Playlist · ")) {
-                            activePlaylistName = artistLabel.removePrefix("LeafSound · Playlist · ")
-                            selectedPlaylistButton?.text = "♫ " + activePlaylistName + "  ▾"
-                            saveLibrary()
-                            refreshTracks()
+                            playingPlaylistName = artistLabel.removePrefix("LeafSound · Playlist · ")
+                            status.text = "Lecture en cours · " + playingPlaylistName
                         }
                         val activeUri = mediaItem?.localConfiguration?.uri
                         currentIndex = activeUri?.let { uri -> tracks.indexOf(uri) }?.takeIf { it >= 0 } ?: now
@@ -274,6 +275,7 @@ class MainActivity : Activity() {
             navigation.addView(actionButton(label) { showPage(index) }, weightParams())
         }
         navigation.addView(actionButton("›") { showPage(currentPage + 1) }, weightParams())
+        navigation.addView(actionButton("♫ En cours") { showPlayingPlaylist() }, weightParams())
         root.addView(navigation)
         status = TextView(this).apply {
             text = "Connexion au lecteur…"
@@ -355,7 +357,7 @@ class MainActivity : Activity() {
         page.addView(actionButton("🎧 Sortie audio / Bluetooth") { openAudioOutputSettings() })
         page.addView(actionButton("Filtrer les morceaux  ▾") { showTrackFilterMenu() })
         val playlistActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        playlistActions.addView(actionButton("＋ Gérer les titres de la playlist") { choosePlaylistTracks(activePlaylistName) }, weightParams())
+        playlistActions.addView(actionButton("＋ Gérer les titres de la playlist") { managePlaylistContents(activePlaylistName) }, weightParams())
         playlistActions.addView(actionButton("▶ Lire cette playlist") { playActivePlaylist() }, weightParams())
         page.addView(playlistActions)
         val controls = LinearLayout(this).apply {
@@ -476,6 +478,7 @@ class MainActivity : Activity() {
                     playlistRow.addView(actionButton("♫  $playlistName") {
                         activatePlaylist(playlistName); showPage(0)
                     }, LinearLayout.LayoutParams(0, -2, 1f))
+                    playlistRow.addView(actionButton("📁") { choosePlaylistFolder(playlistName) })
                     playlistRow.addView(actionButton("▶") {
                         activatePlaylist(playlistName); playActivePlaylist(); showPage(0)
                     })
@@ -571,6 +574,64 @@ class MainActivity : Activity() {
             refreshUniversPage()
             choosePlaylistTracks(name)
         }
+    }
+
+    private fun managePlaylistContents(name: String) {
+        AlertDialog.Builder(this).setTitle("Contenu · $name")
+            .setItems(arrayOf("Choisir des morceaux dans la bibliothèque", "Choisir le dossier de cette playlist (SD)")) { _, choice ->
+                if (choice == 0) choosePlaylistTracks(name) else choosePlaylistFolder(name)
+            }.setNegativeButton("Fermer", null).show()
+    }
+
+    private fun choosePlaylistFolder(name: String) {
+        pendingPlaylistFolderName = name
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_PLAYLIST_FOLDER)
+    }
+
+    private fun scanPlaylistFolder(name: String, folderUri: Uri) {
+        downloadExecutor.execute {
+            val found = linkedMapOf<String, Pair<Uri, String>>()
+            val extensions = setOf("mp3", "m4a", "mp4", "aac", "wav", "flac", "ogg", "opus", "wma", "aiff", "aif", "mid", "midi", "amr", "3gp")
+            fun walk(folder: DocumentFile, depth: Int) {
+                if (depth > 8 || found.size >= 20000) return
+                folder.listFiles().forEach { item ->
+                    if (item.isDirectory) walk(item, depth + 1)
+                    else if (item.isFile) {
+                        val filename = item.name ?: return@forEach
+                        val ext = filename.substringAfterLast(".", "").lowercase()
+                        if (item.type?.startsWith("audio/") == true || ext in extensions) found[item.uri.toString()] = item.uri to filename
+                    }
+                }
+            }
+            val scanError = runCatching { walk(DocumentFile.fromTreeUri(this, folderUri) ?: error("Dossier inaccessible"), 0) }.exceptionOrNull()
+            runOnUiThread {
+                if (scanError != null) { status.text = "Accès au dossier de la playlist impossible : " + scanError.message; return@runOnUiThread }
+                val playlist = playlists.getOrPut(name) { linkedSetOf() }
+                var added = 0
+                found.values.forEach { (uri, filename) ->
+                    if (tracks.none { it.toString() == uri.toString() }) { tracks.add(uri); names.add(filename) }
+                    if (playlist.add(uri.toString())) added++
+                }
+                activePlaylistName = name
+                filter = FILTER_PLAYLIST
+                selectedPlaylistButton?.text = "♫ $name  ▾"
+                saveLibrary(); refreshTracks(); refreshUniversPage()
+                status.text = added.toString() + " morceau(x) ajouté(s) à « " + name + " » depuis son dossier. " + playlist.size + " titre(s) dans cette playlist."
+            }
+        }
+    }
+
+    private fun showPlayingPlaylist() {
+        if (playingPlaylistName.isBlank() || !playlists.containsKey(playingPlaylistName)) {
+            status.text = "Aucune playlist musicale n'est actuellement lancée."
+            return
+        }
+        activePlaylistName = playingPlaylistName
+        filter = FILTER_PLAYLIST
+        selectedPlaylistButton?.text = "♫ $activePlaylistName  ▾"
+        refreshTracks()
+        showPage(0)
+        status.text = "Morceaux de la playlist en cours · " + playingPlaylistName
     }
 
     private fun choosePlaylistTracks(name: String) {
@@ -958,6 +1019,7 @@ class MainActivity : Activity() {
         val p = controller ?: return
         val playlistLabel = if (getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("notification_show_playlist", true)) "LeafSound · Playlist · " + activePlaylistName else "LeafSound"
         val items = ids.map { i -> MediaItem.Builder().setUri(tracks[i]).setMediaMetadata(MediaMetadata.Builder().setTitle(names[i]).setArtist(playlistLabel).build()).build() }
+        playingPlaylistName = activePlaylistName
         p.setMediaItems(items, 0, 0L); p.prepare(); p.play(); currentIndex = ids.first(); lastQueueIndex = 0
         status.text = "Lecture : " + activePlaylistName
     }
@@ -1556,6 +1618,14 @@ class MainActivity : Activity() {
         if (requestCode == REQUEST_EXPORT_JSON) { data.data?.let { writeLibraryJson(it) }; return }
         if (requestCode == REQUEST_IMPORT_JSON) { data.data?.let { readLibraryJson(it) }; return }
         if (requestCode == REQUEST_EXPORT_AUDIO_FOLDER) { data.data?.let { exportAudioToFolder(it) }; return }
+        if (requestCode == REQUEST_PLAYLIST_FOLDER) { data.data?.let { uri ->
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            val target = pendingPlaylistFolderName.ifBlank { activePlaylistName }
+            playlistFolderUris[target] = uri.toString()
+            saveLibrary()
+            status.text = "Dossier associé à la playlist « " + target + " ». Analyse des morceaux…"
+            scanPlaylistFolder(target, uri)
+        }; return }
         if (requestCode == REQUEST_MUSIC_FOLDER) { data.data?.let { uri ->
             try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
             musicFolderUri = uri
@@ -1906,6 +1976,11 @@ class MainActivity : Activity() {
             val recent = JSONObject(prefs.getString(KEY_LAST_PLAYED, "{}") ?: "{}")
             recent.keys().forEach { key -> lastPlayedAt[key] = recent.optLong(key, 0L) }
         }
+        val rawFolders = prefs.getString(KEY_PLAYLIST_FOLDERS, null)
+        if (!rawFolders.isNullOrBlank()) runCatching {
+            val folderJson = JSONObject(rawFolders)
+            folderJson.keys().forEach { name -> playlistFolderUris[name] = folderJson.optString(name) }
+        }
         val raw = prefs.getString(KEY_PLAYLISTS, null)
         if (!raw.isNullOrBlank()) try {
             val obj = org.json.JSONObject(raw)
@@ -1965,6 +2040,8 @@ class MainActivity : Activity() {
         fun encode(values: Collection<String>) = JSONArray(values).toString()
         val savedLists = org.json.JSONObject()
         playlists.forEach { (name, values) -> savedLists.put(name, JSONArray(values)) }
+        val savedFolders = JSONObject()
+        playlistFolderUris.forEach { (name, uri) -> if (playlists.containsKey(name)) savedFolders.put(name, uri) }
         val savedCategories = JSONObject()
         categories.forEach { (name, values) -> savedCategories.put(name, JSONArray(values)) }
         val savedTree = JSONObject()
@@ -1979,7 +2056,7 @@ class MainActivity : Activity() {
         val recentJson = JSONObject().apply { lastPlayedAt.forEach { (key, value) -> put(key, value) } }
         prefs.edit().putString(KEY_URIS, encode(tracks.map { it.toString() }))
             .putString(KEY_NAMES, encode(names)).putString(KEY_FAVORITES, encode(favorites))
-            .putString(KEY_PLAYLISTS, savedLists.toString()).putString(KEY_ACTIVE_PLAYLIST, activePlaylistName)
+            .putString(KEY_PLAYLISTS, savedLists.toString()).putString(KEY_PLAYLIST_FOLDERS, savedFolders.toString()).putString(KEY_ACTIVE_PLAYLIST, activePlaylistName)
             .putString(KEY_CATEGORIES, savedCategories.toString()).putString(KEY_CATEGORY_ICONS, savedCategoryIcons.toString())
             .putString(KEY_PLAYLIST_TREE, savedTree.toString()).putBoolean(KEY_TREE_INITIALIZED, true)
             .putString(KEY_CATEGORY_ORDER, JSONArray(categories.keys).toString())
@@ -2022,6 +2099,7 @@ class MainActivity : Activity() {
         private const val REQUEST_EXPORT_AUDIO_FOLDER = 4105
         private const val REQUEST_DOWNLOAD_FOLDER = 4106
         private const val REQUEST_MUSIC_FOLDER = 4107
+        private const val REQUEST_PLAYLIST_FOLDER = 4108
         private const val PREFS = "leafsound_library"
         private const val KEY_URIS = "uris"
         private const val KEY_NAMES = "names"
@@ -2029,6 +2107,7 @@ class MainActivity : Activity() {
         private const val KEY_PLAY_COUNTS = "play_counts"
         private const val KEY_LAST_PLAYED = "last_played_at"
         private const val KEY_PLAYLISTS = "playlists"
+        private const val KEY_PLAYLIST_FOLDERS = "playlist_folder_uris"
         private const val KEY_ACTIVE_PLAYLIST = "active_playlist"
         private const val KEY_CATEGORIES = "music_categories"
         private const val KEY_PLAYLIST_TREE = "music_playlist_tree"
