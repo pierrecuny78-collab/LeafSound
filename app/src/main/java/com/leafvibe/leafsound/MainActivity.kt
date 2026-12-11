@@ -74,6 +74,8 @@ class MainActivity : Activity() {
     private val favorites = linkedSetOf<String>()
     private val playlists = linkedMapOf<String, LinkedHashSet<String>>()
     private val categories = linkedMapOf<String, LinkedHashSet<String>>()
+    // Genre -> subgenre -> playlists assigned to that subgenre.
+    private val playlistTree = linkedMapOf<String, LinkedHashMap<String, LinkedHashSet<String>>>()
     private val categoryIcons = linkedMapOf<String, String>()
     private var activeCategoryName = ""
     private var browserDialog: Dialog? = null
@@ -101,6 +103,7 @@ class MainActivity : Activity() {
         loadLibrary()
         musicFolderUri = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_MUSIC_FOLDER, null)?.let { runCatching { Uri.parse(it) }.getOrNull() }
         if (playlists.isEmpty()) playlists["Ma playlist"] = linkedSetOf()
+        if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_TREE_INITIALIZED, false)) seedPlaylistTree()
         if (!playlists.containsKey(activePlaylistName)) activePlaylistName = playlists.keys.first()
         saveLibrary()
         requestNotificationPermission()
@@ -377,7 +380,7 @@ class MainActivity : Activity() {
 
     private fun buildUniversPage(): View {
         val page = makePage()
-        addPageHeading(page, "Playlists musicales", "Fais défiler tes playlists horizontalement, comme les catégories de LeafNotes.")
+        addPageHeading(page, "Genres & playlists", "Catégorie → sous-catégorie → playlist.")
         categorySearchField = EditText(this).apply {
             hint = "Rechercher une playlist ou catégorie…"
             setSingleLine(true)
@@ -395,98 +398,206 @@ class MainActivity : Activity() {
         }
         page.addView(categorySearchField)
         val playlistTools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        playlistTools.addView(actionButton("＋ Créer") { createPlaylist(); refreshUniversPage() }, weightParams())
-        playlistTools.addView(actionButton("⚙ Gérer") { managePlaylists(); refreshUniversPage() }, weightParams())
+        playlistTools.addView(actionButton("＋ Catégorie") { createTreeCategory() }, weightParams())
+        playlistTools.addView(actionButton("＋ Sous-catégorie") { createTreeSubcategory() }, weightParams())
+        playlistTools.addView(actionButton("♫ Associer playlists") { assignPlaylistsToSubcategory() }, weightParams())
         page.addView(playlistTools)
-        universBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val horizontal = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = true
-            clipToPadding = false
-            setPadding(2, 8, 2, 8)
-            addView(universBox, android.view.ViewGroup.LayoutParams(-2, -1))
-        }
-        page.addView(horizontal, LinearLayout.LayoutParams(-1, 0, 1f))
+        universBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(universBox, android.view.ViewGroup.LayoutParams(-1, -2)) }
+        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         return page
     }
 
     private fun refreshUniversPage() {
         if (!::universBox.isInitialized) return
         universBox.removeAllViews()
-        if (playlists.isEmpty()) {
-            universBox.addView(TextView(this).apply {
-                text = "Aucune playlist pour le moment. Crée ta première playlist."
-                setTextColor(LeafColour.WALNUT)
-                setPadding(12, 18, 12, 18)
-            })
-            return
-        }
+        val query = categorySearchQuery
         val density = resources.displayMetrics.density
-        val visiblePlaylists = playlists.keys.filter { name ->
-            name.lowercase().contains(categorySearchQuery) ||
-                tracks.indices.any { index ->
-                    playlists[name]?.contains(tracks[index].toString()) == true &&
-                        names.getOrNull(index)?.lowercase()?.contains(categorySearchQuery) == true
-                }
+        val visibleCategories = playlistTree.filter { (category, subcategories) ->
+            query.isBlank() || category.contains(query, true) ||
+                subcategories.any { (sub, list) -> sub.contains(query, true) || list.any { it.contains(query, true) } }
         }
-        if (visiblePlaylists.isEmpty()) {
+        if (visibleCategories.isEmpty()) {
             universBox.addView(TextView(this).apply {
-                text = if (categorySearchQuery.isBlank()) "Aucune playlist. Crée ta première playlist." else "Aucune playlist ou catégorie ne correspond à « $categorySearchQuery »."
-                setTextColor(LeafColour.WALNUT)
-                setPadding(12, 18, 12, 18)
+                text = if (query.isBlank()) "Aucune catégorie. Ajoute ton premier genre musical." else "Aucun résultat pour « $query »."
+                setTextColor(LeafColour.WALNUT); setPadding(12, 18, 12, 18)
             })
             return
         }
-        visiblePlaylists.forEach { name ->
-            val count = playlists[name]?.size ?: 0
-            val active = name == activePlaylistName
-            val card = LinearLayout(this).apply {
+        visibleCategories.forEach { (category, subcategories) ->
+            val categoryCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                gravity = Gravity.TOP
-                val pad = (12 * density).toInt()
-                setPadding(pad, pad, pad, pad)
-                setBackgroundColor(if (active) LeafColour.BACKGROUND else LeafColour.SURFACE)
+                setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                setBackgroundColor(LeafColour.SURFACE)
             }
-            card.addView(TextView(this).apply {
-                text = (if (active) "✓ " else "♫ ") + name
-                textSize = 16f
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(LeafColour.PRIMARY)
+            val categoryHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            categoryHeader.addView(TextView(this).apply {
+                text = "♫  $category"; textSize = 18f; setTextColor(LeafColour.PRIMARY)
                 setPadding(0, 0, 0, (6 * density).toInt())
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            categoryHeader.addView(actionButton("⋮") { manageTreeCategory(category) })
+            categoryCard.addView(categoryHeader)
+
+            if (subcategories.isEmpty()) categoryCard.addView(TextView(this).apply {
+                text = "Aucune sous-catégorie"; textSize = 12f; setTextColor(LeafColour.TEXT)
             })
-            card.addView(TextView(this).apply {
-                text = "$count morceau(x)"
-                textSize = 12f
-                setTextColor(LeafColour.TEXT)
-            })
-            val indexes = tracks.indices.filter { playlists[name]?.contains(tracks[it].toString()) == true }
-            val preview = indexes.take(3).map { names[it] }
-            card.addView(TextView(this).apply {
-                text = if (preview.isEmpty()) "Playlist vide" else preview.joinToString("\n") { "♪ $it" } +
-                    if (indexes.size > 3) "\n+ ${indexes.size - 3} autre(s)" else ""
-                textSize = 12f
-                maxLines = 4
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(LeafColour.TEXT)
-                setPadding(0, (10 * density).toInt(), 0, (10 * density).toInt())
-            })
-            card.addView(actionButton(if (active) "✓ Sélectionnée" else "Choisir") {
-                activatePlaylist(name)
-                showPage(0)
-            })
-            card.addView(actionButton("▶ Lire") {
-                activatePlaylist(name)
-                playActivePlaylist()
-            })
-            card.addView(actionButton("Titres · modifier") { showPlaylistTracks(name) })
-            val order = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            order.addView(actionButton("←") { movePlaylist(name, -1) }, LinearLayout.LayoutParams(0, -2, 1f))
-            order.addView(actionButton("→") { movePlaylist(name, 1) }, LinearLayout.LayoutParams(0, -2, 1f))
-            card.addView(order)
-            universBox.addView(card, LinearLayout.LayoutParams((220 * density).toInt(), -2).apply {
-                marginEnd = (10 * density).toInt()
+            subcategories.forEach subLoop@{ (subcategory, assignedPlaylists) ->
+                val matches = query.isBlank() || category.contains(query, true) ||
+                    subcategory.contains(query, true) || assignedPlaylists.any { it.contains(query, true) }
+                if (!matches) return@subLoop
+                val subRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding((8 * density).toInt(), (7 * density).toInt(), 0, (7 * density).toInt())
+                }
+                val subHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                subHeader.addView(TextView(this).apply {
+                    text = "▸  $subcategory"; textSize = 15f; setTextColor(LeafColour.WALNUT)
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                subHeader.addView(actionButton("⋮") { manageTreeSubcategory(category, subcategory) })
+                subRow.addView(subHeader)
+                val available = assignedPlaylists.filter { playlists.containsKey(it) }
+                if (available.isEmpty()) subRow.addView(TextView(this).apply {
+                    text = "Aucune playlist associée"; textSize = 12f; setTextColor(LeafColour.TEXT)
+                })
+                available.forEach { playlistName ->
+                    val playlistRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    playlistRow.addView(actionButton("♫  $playlistName") {
+                        activatePlaylist(playlistName); showPage(0)
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    playlistRow.addView(actionButton("▶") {
+                        activatePlaylist(playlistName); playActivePlaylist(); showPage(0)
+                    })
+                    subRow.addView(playlistRow)
+                }
+                categoryCard.addView(subRow)
+            }
+            universBox.addView(categoryCard, LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = (10 * density).toInt()
             })
         }
+    }
+
+    private fun seedPlaylistTree() {
+        val seed = linkedMapOf(
+            "Rap & Hip-Hop" to listOf("Rap français", "Rap américain", "Trap", "Drill", "Boom Bap", "Phonk"),
+            "Électronique" to listOf("House", "Techno", "Trance", "Drum and Bass", "Dubstep", "Ambient"),
+            "Pop" to listOf("Pop internationale", "K-Pop", "J-Pop", "Indie Pop", "Synth-Pop"),
+            "Rock & Metal" to listOf("Rock classique", "Indie Rock", "Punk", "Hard Rock", "Metal"),
+            "Jazz & Blues" to listOf("Jazz classique", "Swing", "Smooth Jazz", "Blues"),
+            "Soul, Funk & R&B" to listOf("Soul", "Funk", "Neo Soul", "R&B"),
+            "Musiques du monde" to listOf("Afrobeat", "Amapiano", "Musique arabe", "Musique asiatique", "Celtique"),
+            "Musiques latines" to listOf("Salsa", "Bachata", "Reggaeton", "Bossa Nova", "Tango"),
+            "Reggae & Ska" to listOf("Roots Reggae", "Dub", "Dancehall", "Ska"),
+            "Country & Folk" to listOf("Country", "Bluegrass", "Indie Folk", "Celtic Folk"),
+            "Classique & Orchestral" to listOf("Baroque", "Romantique", "Opéra", "Symphonique", "Néoclassique"),
+            "Disco & Dance" to listOf("Disco", "Eurodance", "Italo Disco", "Nu-Disco"),
+            "Relaxation & Ambiance" to listOf("Lo-Fi", "Chillout", "Méditation", "Sommeil", "Nature"),
+            "Jeux vidéo & Cinéma" to listOf("OST jeux vidéo", "OST films", "Anime", "Fantasy", "Cinematic"),
+            "Religieux & Spirituel" to listOf("Gospel", "Louange", "Nasheed", "Mantras"),
+            "Expérimental & Alternatif" to listOf("Trip-Hop", "Shoegaze", "Post-Rock", "Vaporwave", "Noise"),
+            "Enfants & Éducatif" to listOf("Comptines", "Berceuses", "Musique éducative"),
+            "Instrumental & Acoustique" to listOf("Piano", "Guitare acoustique", "A Cappella", "Instrumental")
+        )
+        seed.forEach { (category, subcategories) ->
+            playlistTree[category] = linkedMapOf<String, LinkedHashSet<String>>().apply {
+                subcategories.forEach { put(it, linkedSetOf()) }
+            }
+        }
+        saveLibrary()
+    }
+
+    private fun createTreeCategory() {
+        val field = EditText(this).apply { hint = "Ex. Rap, Électronique, Jazz…" }
+        AlertDialog.Builder(this).setTitle("Nouvelle catégorie musicale").setView(field)
+            .setNegativeButton("Annuler", null).setPositiveButton("Créer") { _, _ ->
+                val name = field.text.toString().trim()
+                if (name.isNotBlank() && !playlistTree.containsKey(name)) {
+                    playlistTree[name] = linkedMapOf(); saveLibrary(); refreshUniversPage()
+                } else if (name.isNotBlank()) status.text = "Cette catégorie existe déjà."
+            }.show()
+    }
+
+    private fun createTreeSubcategory() {
+        val categoryNames = playlistTree.keys.toTypedArray()
+        if (categoryNames.isEmpty()) { createTreeCategory(); return }
+        AlertDialog.Builder(this).setTitle("Choisir la catégorie").setItems(categoryNames) { _, selected ->
+            val category = categoryNames[selected]
+            val field = EditText(this).apply { hint = "Ex. Trap, Deep House, Lo-Fi…" }
+            AlertDialog.Builder(this).setTitle("Nouvelle sous-catégorie").setView(field)
+                .setNegativeButton("Annuler", null).setPositiveButton("Créer") { _, _ ->
+                    val name = field.text.toString().trim()
+                    val subcategories = playlistTree[category] ?: return@setPositiveButton
+                    if (name.isNotBlank() && !subcategories.containsKey(name)) {
+                        subcategories[name] = linkedSetOf(); saveLibrary(); refreshUniversPage()
+                    } else if (name.isNotBlank()) status.text = "Cette sous-catégorie existe déjà."
+                }.show()
+        }.show()
+    }
+
+    private fun assignPlaylistsToSubcategory() {
+        val categoryNames = playlistTree.keys.toTypedArray()
+        if (categoryNames.isEmpty()) { createTreeCategory(); return }
+        AlertDialog.Builder(this).setTitle("Choisir la catégorie").setItems(categoryNames) { _, categoryIndex ->
+            val category = categoryNames[categoryIndex]
+            val subNames = playlistTree[category]?.keys?.toTypedArray() ?: emptyArray()
+            if (subNames.isEmpty()) { createTreeSubcategory(); return@setItems }
+            AlertDialog.Builder(this).setTitle("Choisir la sous-catégorie").setItems(subNames) { _, subIndex ->
+                val subcategory = subNames[subIndex]
+                val playlistNames = playlists.keys.toTypedArray()
+                if (playlistNames.isEmpty()) { createPlaylist(); return@setItems }
+                val assigned = playlistTree[category]?.get(subcategory) ?: linkedSetOf()
+                val checked = BooleanArray(playlistNames.size) { assigned.contains(playlistNames[it]) }
+                AlertDialog.Builder(this).setTitle("Playlists · $subcategory")
+                    .setMultiChoiceItems(playlistNames, checked) { _, index, isChecked ->
+                        if (isChecked) assigned.add(playlistNames[index]) else assigned.remove(playlistNames[index])
+                    }.setPositiveButton("Enregistrer") { _, _ ->
+                        playlistTree[category]?.set(subcategory, assigned); saveLibrary(); refreshUniversPage()
+                    }.setNegativeButton("Annuler", null).show()
+            }.show()
+        }.show()
+    }
+
+    private fun manageTreeCategory(category: String) {
+        AlertDialog.Builder(this).setTitle(category).setItems(arrayOf("Renommer", "Supprimer")) { _, choice ->
+            if (choice == 0) {
+                val field = EditText(this).apply { setText(category) }
+                AlertDialog.Builder(this).setTitle("Renommer la catégorie").setView(field)
+                    .setNegativeButton("Annuler", null).setPositiveButton("Enregistrer") { _, _ ->
+                        val newName = field.text.toString().trim()
+                        if (newName.isNotBlank() && (newName == category || !playlistTree.containsKey(newName))) {
+                            val value = playlistTree.remove(category) ?: linkedMapOf()
+                            playlistTree[newName] = value; saveLibrary(); refreshUniversPage()
+                        }
+                    }.show()
+            } else {
+                AlertDialog.Builder(this).setMessage("Supprimer cette catégorie et ses associations ? Les playlists restent conservées.")
+                    .setNegativeButton("Annuler", null).setPositiveButton("Supprimer") { _, _ ->
+                        playlistTree.remove(category); saveLibrary(); refreshUniversPage()
+                    }.show()
+            }
+        }.show()
+    }
+
+    private fun manageTreeSubcategory(category: String, subcategory: String) {
+        AlertDialog.Builder(this).setTitle(subcategory).setItems(arrayOf("Renommer", "Supprimer")) { _, choice ->
+            if (choice == 0) {
+                val field = EditText(this).apply { setText(subcategory) }
+                AlertDialog.Builder(this).setTitle("Renommer la sous-catégorie").setView(field)
+                    .setNegativeButton("Annuler", null).setPositiveButton("Enregistrer") { _, _ ->
+                        val newName = field.text.toString().trim()
+                        val children = playlistTree[category] ?: return@setPositiveButton
+                        if (newName.isNotBlank() && (newName == subcategory || !children.containsKey(newName))) {
+                            val value = children.remove(subcategory) ?: linkedSetOf()
+                            children[newName] = value; saveLibrary(); refreshUniversPage()
+                        }
+                    }.show()
+            } else {
+                AlertDialog.Builder(this).setMessage("Supprimer cette sous-catégorie ? Les playlists ne seront pas supprimées.")
+                    .setNegativeButton("Annuler", null).setPositiveButton("Supprimer") { _, _ ->
+                        playlistTree[category]?.remove(subcategory); saveLibrary(); refreshUniversPage()
+                    }.show()
+            }
+        }.show()
     }
 
     private fun activatePlaylist(name: String) {
@@ -1107,6 +1218,13 @@ class MainActivity : Activity() {
         val categoryJson = JSONObject()
         categories.forEach { (name, values) -> categoryJson.put(name, JSONArray(values)) }
         root.put("categories", categoryJson)
+        val treeJson = JSONObject()
+        playlistTree.forEach { (category, subcategories) ->
+            val subJson = JSONObject()
+            subcategories.forEach { (subcategory, assigned) -> subJson.put(subcategory, JSONArray(assigned)) }
+            treeJson.put(category, subJson)
+        }
+        root.put("playlistTree", treeJson)
         root.put("categoryOrder", JSONArray(categories.keys))
         val categoryEmojiJson = JSONObject()
         categoryIcons.forEach { (name, emoji) -> categoryEmojiJson.put(name, emoji) }
@@ -1169,6 +1287,19 @@ class MainActivity : Activity() {
                 for (i in 0 until values.length()) {
                     val key = values.optString(i)
                     if (importedKeys.containsKey(key)) destination.add(key)
+                }
+            }
+            val importedTree = root.optJSONObject("playlistTree")
+            if (importedTree != null) importedTree.keys().forEach { category ->
+                val subJson = importedTree.optJSONObject(category) ?: JSONObject()
+                val destination = playlistTree.getOrPut(category) { linkedMapOf() }
+                subJson.keys().forEach { subcategory ->
+                    val assigned = destination.getOrPut(subcategory) { linkedSetOf() }
+                    val values = subJson.optJSONArray(subcategory) ?: JSONArray()
+                    for (j in 0 until values.length()) {
+                        val playlistName = values.optString(j)
+                        if (playlists.containsKey(playlistName)) assigned.add(playlistName)
+                    }
                 }
             }
             val importedCategories = root.optJSONObject("categories") ?: JSONObject()
@@ -1541,6 +1672,19 @@ class MainActivity : Activity() {
             playlists["Ma playlist"] = legacy
         }
         activePlaylistName = prefs.getString(KEY_ACTIVE_PLAYLIST, null)?.takeIf { playlists.containsKey(it) } ?: playlists.keys.first()
+        val rawTree = prefs.getString(KEY_PLAYLIST_TREE, null)
+        if (!rawTree.isNullOrBlank()) try {
+            val tree = JSONObject(rawTree)
+            tree.keys().forEach { category ->
+                val subJson = tree.optJSONObject(category) ?: JSONObject()
+                val children = linkedMapOf<String, LinkedHashSet<String>>()
+                subJson.keys().forEach { subcategory ->
+                    children[subcategory] = readStringArray(subJson.optJSONArray(subcategory)?.toString())
+                        .filter { playlists.containsKey(it) }.toCollection(linkedSetOf())
+                }
+                playlistTree[category] = children
+            }
+        } catch (_: Exception) {}
         val rawCategories = prefs.getString(KEY_CATEGORIES, null)
         if (!rawCategories.isNullOrBlank()) try {
             val obj = JSONObject(rawCategories)
@@ -1577,12 +1721,19 @@ class MainActivity : Activity() {
         playlists.forEach { (name, values) -> savedLists.put(name, JSONArray(values)) }
         val savedCategories = JSONObject()
         categories.forEach { (name, values) -> savedCategories.put(name, JSONArray(values)) }
+        val savedTree = JSONObject()
+        playlistTree.forEach { (category, subcategories) ->
+            val subJson = JSONObject()
+            subcategories.forEach { (subcategory, assigned) -> subJson.put(subcategory, JSONArray(assigned)) }
+            savedTree.put(category, subJson)
+        }
         val savedCategoryIcons = JSONObject()
         categoryIcons.forEach { (name, emoji) -> savedCategoryIcons.put(name, emoji) }
         prefs.edit().putString(KEY_URIS, encode(tracks.map { it.toString() }))
             .putString(KEY_NAMES, encode(names)).putString(KEY_FAVORITES, encode(favorites))
             .putString(KEY_PLAYLISTS, savedLists.toString()).putString(KEY_ACTIVE_PLAYLIST, activePlaylistName)
             .putString(KEY_CATEGORIES, savedCategories.toString()).putString(KEY_CATEGORY_ICONS, savedCategoryIcons.toString())
+            .putString(KEY_PLAYLIST_TREE, savedTree.toString()).putBoolean(KEY_TREE_INITIALIZED, true)
             .putString(KEY_CATEGORY_ORDER, JSONArray(categories.keys).toString())
             .putString(KEY_ACTIVE_CATEGORY, activeCategoryName).apply()
     }
@@ -1613,6 +1764,8 @@ class MainActivity : Activity() {
         private const val KEY_PLAYLISTS = "playlists"
         private const val KEY_ACTIVE_PLAYLIST = "active_playlist"
         private const val KEY_CATEGORIES = "music_categories"
+        private const val KEY_PLAYLIST_TREE = "music_playlist_tree"
+        private const val KEY_TREE_INITIALIZED = "music_playlist_tree_initialized"
         private const val KEY_CATEGORY_ICONS = "music_category_icons"
         private const val KEY_CATEGORY_ORDER = "music_category_order"
         private const val KEY_ACTIVE_CATEGORY = "active_category"
