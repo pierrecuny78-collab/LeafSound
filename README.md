@@ -114,3 +114,12 @@ L'instantané automatique est privé à l'application : il protège contre une f
 - Le lecteur reste fondé sur Media3 MediaSessionService, avec gestion de l'audio focus, du retrait casque et des commandes média Android/Bluetooth.
 
 L'indexation des tags dépend des métadonnées intégrées et des autorisations de lecture fournies par Android. Les fichiers sans tags exploitables restent accessibles par leur nom. La lecture Bluetooth réelle, les interruptions et la reprise doivent être validées sur les appareils cibles.
+
+## LeafSound 0.16.0 — catégories corrigées et interface allégée
+
+- Chaque playlist créée depuis une sous-catégorie est immédiatement rattachée à cette sous-catégorie, puis l'application propose de sélectionner les morceaux à y ajouter.
+- La sélection et la lecture d'une catégorie legacy utilisent désormais uniquement les morceaux affectés à cette catégorie, au lieu de retomber sur toute la bibliothèque.
+- Les catégories de départ sont réduites à quelques grands genres ; les sous-catégories et playlists sont créées au fur et à mesure, là où elles doivent se trouver.
+- Les outils de bibliothèque (dossier SD, scan, ajout ponctuel, indexation et navigation artiste/album) sont regroupés dans un seul accès.
+- Les actions de chaque morceau sont regroupées dans un menu contextuel au lieu d'afficher plusieurs boutons côte à côte.
+- La hiérarchie proposée est : catégorie principale → sous-catégorie → playlists personnelles.
