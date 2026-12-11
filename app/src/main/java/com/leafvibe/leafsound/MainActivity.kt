@@ -532,22 +532,8 @@ class MainActivity : Activity() {
         return page
     }
 
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                swipeStartX = event.x
-                swipeStartY = event.y
-            }
-            MotionEvent.ACTION_UP -> {
-                val dx = event.x - swipeStartX
-                val dy = event.y - swipeStartY
-                if (kotlin.math.abs(dx) > 90f && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.3f) {
-                    if (dx < 0) showPage(currentPage + 1) else showPage(currentPage - 1)
-                }
-            }
-        }
-        return super.dispatchTouchEvent(event)
-    }
+    // La navigation entre pages reste volontaire via la barre du bas.
+    // Ne pas intercepter les gestes horizontaux : ils appartiennent aux listes et carrousels.
 
     private fun showPage(index: Int) {
         if (!::pageFlipper.isInitialized) return
