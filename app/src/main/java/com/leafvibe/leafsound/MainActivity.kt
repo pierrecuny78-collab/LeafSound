@@ -1215,7 +1215,7 @@ class MainActivity : Activity() {
         val root = JSONObject()
         root.put("format", "LeafSoundBackup")
         root.put("schemaVersion", 1)
-        root.put("appVersion", "0.14.0")
+        root.put("appVersion", "0.15.0")
         root.put("exportedAt", System.currentTimeMillis())
         val items = JSONArray()
         tracks.forEachIndexed { index, uri ->
