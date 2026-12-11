@@ -831,7 +831,13 @@ class MainActivity : Activity() {
                 saveLibrary()
                 refreshTracks()
                 showPage(0)
-            }.setNeutralButton("Lire") { _, _ -> activePlaylistName = name; playActivePlaylist() }
+            }.setNeutralButton("Lire") { _, _ ->
+                activePlaylistName = name
+                filter = FILTER_PLAYLIST
+                saveLibrary()
+                refreshTracks()
+                playActivePlaylist()
+            }
             .setNegativeButton("Fermer", null).show()
     }
 
@@ -944,6 +950,9 @@ class MainActivity : Activity() {
     }
 
     private fun playActivePlaylist() {
+        // Selecting or starting a playlist always returns the library view to that playlist only.
+        filter = FILTER_PLAYLIST
+        refreshTracks()
         val ids = tracks.indices.filter { playlists[activePlaylistName]?.contains(tracks[it].toString()) == true }
         if (ids.isEmpty()) { status.text = "Playlist vide."; return }
         val p = controller ?: return
