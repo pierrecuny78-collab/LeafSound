@@ -89,6 +89,7 @@ class MainActivity : Activity() {
     private var downloadFolderUri: Uri? = null
     private var musicFolderUri: Uri? = null
     @Volatile private var scanningMusicFolder = false
+    @Volatile private var indexingMetadata = false
     private var pendingDownload: PendingDownload? = null
     private val downloadExecutor = Executors.newSingleThreadExecutor()
     private var activePlaylistName = "Ma playlist"
@@ -330,6 +331,7 @@ class MainActivity : Activity() {
         page.addView(actionButton("↻ Rechercher les nouveaux morceaux") { scanWatchedMusicFolder(forceMessage = true) })
         page.addView(actionButton("＋ Ajouter des fichiers ponctuellement") { chooseAudio() })
         page.addView(actionButton("📁 Voir les emplacements des titres") { showStorageLocations() })
+        page.addView(actionButton("♫ Indexer artistes, albums et doublons") { indexLibraryMetadata() })
         searchField = EditText(this).apply {
             hint = "Rechercher un titre…"
             setHintTextColor(LeafColour.SAND_BROWN)
@@ -1452,7 +1454,6 @@ class MainActivity : Activity() {
                         if (!tracks.contains(uri)) {
                             tracks.add(uri)
                             names.add(name)
-                            playlists.getOrPut(activePlaylistName) { linkedSetOf() }.add(uri.toString())
                             added++
                         }
                     }
@@ -1462,7 +1463,7 @@ class MainActivity : Activity() {
                         refreshUniversPage()
                     }
                     if (forceMessage || added > 0) {
-                        status.text = if (added > 0) "$added nouveau(x) son(s) détecté(s) sur la SD · aucun fichier copié · ajoutés à « $activePlaylistName »"
+                        status.text = if (added > 0) "$added nouveau(x) son(s) ajouté(s) à la bibliothèque générale · aucun fichier copié · ajoute-les ensuite aux playlists souhaitées."
                             else "Dossier musical vérifié · aucun nouveau son · fichiers lus directement depuis leur emplacement."
                     }
                     scanningMusicFolder = false
@@ -1555,7 +1556,11 @@ class MainActivity : Activity() {
                 filter.startsWith(CATEGORY_PREFIX) -> categories[filter.removePrefix(CATEGORY_PREFIX)]?.contains(tracks[index].toString()) == true
                 else -> true
             }
-            matchesFilter && names[index].lowercase().contains(searchQuery)
+            val key = tracks[index].toString()
+            val tags = audioTags[key]
+            val metadataMatch = tags?.optString("artist").orEmpty().lowercase().contains(searchQuery) ||
+                tags?.optString("album").orEmpty().lowercase().contains(searchQuery)
+            matchesFilter && (searchQuery.isBlank() || names[index].lowercase().contains(searchQuery) || metadataMatch)
         }
         val sortMode = getSharedPreferences(PREFS, MODE_PRIVATE).getInt("track_sort", 2)
         val orderedVisible = when (filter) {
@@ -1586,8 +1591,11 @@ class MainActivity : Activity() {
                 setPadding(0, 2, 0, 2)
             }
             val title = TextView(this).apply {
-                val artist = audioTags[uriKey]?.optString("artist")?.takeIf { !it.isNullOrBlank() }
-                text = (if (index == currentIndex) "♫  " else "♪  ") + names[index] + "\n" + (artist ?: storageLabel(tracks[index]))
+                val tags = audioTags[uriKey]
+                val artist = tags?.optString("artist")?.takeIf { !it.isNullOrBlank() }
+                val album = tags?.optString("album")?.takeIf { !it.isNullOrBlank() }
+                val details = listOfNotNull(artist, album).joinToString(" · ").ifBlank { storageLabel(tracks[index]) }
+                text = (if (index == currentIndex) "♫  " else "♪  ") + names[index] + "\n" + details
                 textSize = 13f
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -1707,6 +1715,47 @@ class MainActivity : Activity() {
         else if (tracks.isNotEmpty()) play(if (currentIndex <= 0) tracks.lastIndex else currentIndex - 1)
     }
 
+    private fun indexLibraryMetadata() {
+        if (indexingMetadata) { status.text = "Indexation artiste/album déjà en cours…"; return }
+        if (tracks.isEmpty()) { status.text = "Ajoute d'abord des musiques ou choisis ton dossier SD."; return }
+        indexingMetadata = true
+        val snapshot = tracks.toList()
+        status.text = "Indexation de ${snapshot.size} fichiers audio en arrière-plan…"
+        downloadExecutor.execute {
+            val indexed = linkedMapOf<String, JSONObject>()
+            snapshot.forEach { uri ->
+                val key = uri.toString()
+                if (audioTags.containsKey(key)) return@forEach
+                val tags = JSONObject()
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(this, uri)
+                    tags.put("artist", retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty())
+                    tags.put("album", retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty())
+                    tags.put("title", retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty())
+                    tags.put("durationMs", retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L)
+                    if (tags.optString("artist").isNotBlank() || tags.optString("album").isNotBlank() || tags.optString("title").isNotBlank()) indexed[key] = tags
+                } catch (_: Exception) {
+                    // Some formats/providers do not expose embedded metadata.
+                } finally { runCatching { retriever.release() } }
+            }
+            runOnUiThread {
+                audioTags.putAll(indexed)
+                val signatures = snapshot.mapNotNull { uri ->
+                    val tags = audioTags[uri.toString()] ?: return@mapNotNull null
+                    val title = tags.optString("title").trim().lowercase()
+                    val artist = tags.optString("artist").trim().lowercase()
+                    val duration = tags.optLong("durationMs", 0L)
+                    if (title.isBlank() || artist.isBlank() || duration <= 0L) null else "$title|$artist|$duration"
+                }
+                val duplicateCount = signatures.size - signatures.toSet().size
+                indexingMetadata = false
+                saveLibrary()
+                refreshTracks()
+                status.text = "Indexation terminée : ${audioTags.size} fiches artiste/album disponibles · $duplicateCount doublon(s) probable(s). Aucun fichier supprimé."
+            }
+        }
+    }
     private fun readAudioTags(uri: Uri): JSONObject {
         val key = uri.toString()
         audioTags[key]?.let { return it }
