@@ -45,6 +45,8 @@ import android.webkit.WebSettings
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import java.io.File
+import android.media.MediaMetadataRetriever
 import android.text.Editable
 import android.text.TextWatcher
 import androidx.media3.common.MediaItem
@@ -72,6 +74,9 @@ class MainActivity : Activity() {
     private val tracks = mutableListOf<Uri>()
     private val names = mutableListOf<String>()
     private val favorites = linkedSetOf<String>()
+    private val playCounts = linkedMapOf<String, Int>()
+    private val lastPlayedAt = linkedMapOf<String, Long>()
+    private val audioTags = linkedMapOf<String, JSONObject>()
     private val playlists = linkedMapOf<String, LinkedHashSet<String>>()
     private val categories = linkedMapOf<String, LinkedHashSet<String>>()
     // Genre -> subgenre -> playlists assigned to that subgenre.
@@ -349,7 +354,9 @@ class MainActivity : Activity() {
         page.addView(actionButton("🎧 Sortie audio / Bluetooth") { openAudioOutputSettings() })
         val filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         filters.addView(actionButton("♥ Favoris") { setFilter(FILTER_FAVORITES) }, weightParams())
-        filters.addView(actionButton("♫ Playlist actuelle") { setFilter(FILTER_PLAYLIST) }, weightParams())
+        filters.addView(actionButton("◷ Récents") { setFilter(FILTER_RECENT) }, weightParams())
+        filters.addView(actionButton("✦ Recommandés") { setFilter(FILTER_RECOMMENDED) }, weightParams())
+        filters.addView(actionButton("♫ Playlist") { setFilter(FILTER_PLAYLIST) }, weightParams())
         page.addView(filters)
         val playlistActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         playlistActions.addView(actionButton("＋ Ajouter / retirer des titres") { setFilter(FILTER_ALL) }, weightParams())
@@ -1203,12 +1210,18 @@ class MainActivity : Activity() {
         val root = JSONObject()
         root.put("format", "LeafSoundBackup")
         root.put("schemaVersion", 1)
+        root.put("appVersion", "0.14.0")
         root.put("exportedAt", System.currentTimeMillis())
         val items = JSONArray()
         tracks.forEachIndexed { index, uri ->
             items.put(JSONObject().put("uri", uri.toString()).put("name", names.getOrNull(index) ?: queryDisplayName(uri)))
         }
         root.put("tracks", items)
+        val tagIndex = JSONObject()
+        audioTags.forEach { (key, tags) -> tagIndex.put(key, tags) }
+        root.put("audioMetadataCache", tagIndex)
+        root.put("playCounts", JSONObject().apply { playCounts.forEach { (key, value) -> put(key, value) } })
+        root.put("lastPlayedAt", JSONObject().apply { lastPlayedAt.forEach { (key, value) -> put(key, value) } })
         root.put("favorites", JSONArray(favorites))
         val lists = JSONObject()
         playlists.forEach { (name, values) -> lists.put(name, JSONArray(values)) }
@@ -1525,6 +1538,8 @@ class MainActivity : Activity() {
         val visible = tracks.indices.filter { index ->
             val matchesFilter = when {
                 filter == FILTER_FAVORITES -> favorites.contains(tracks[index].toString())
+                filter == FILTER_RECENT -> lastPlayedAt.containsKey(tracks[index].toString())
+                filter == FILTER_RECOMMENDED -> favorites.contains(tracks[index].toString()) || (playCounts[tracks[index].toString()] ?: 0) > 0
                 filter == FILTER_PLAYLIST -> playlists[activePlaylistName]?.contains(tracks[index].toString()) == true
                 filter.startsWith(CATEGORY_PREFIX) -> categories[filter.removePrefix(CATEGORY_PREFIX)]?.contains(tracks[index].toString()) == true
                 else -> true
@@ -1532,11 +1547,17 @@ class MainActivity : Activity() {
             matchesFilter && names[index].lowercase().contains(searchQuery)
         }
         val sortMode = getSharedPreferences(PREFS, MODE_PRIVATE).getInt("track_sort", 2)
-        val orderedVisible = when (sortMode) { 0 -> visible.sortedBy { names[it].lowercase() }; 1 -> visible.sortedByDescending { names[it].lowercase() }; else -> visible }
+        val orderedVisible = when (filter) {
+            FILTER_RECENT -> visible.sortedByDescending { lastPlayedAt[tracks[it].toString()] ?: 0L }
+            FILTER_RECOMMENDED -> visible.sortedWith(compareByDescending<Int> { playCounts[tracks[it].toString()] ?: 0 }.thenByDescending { favorites.contains(tracks[it].toString()) })
+            else -> when (sortMode) { 0 -> visible.sortedBy { names[it].lowercase() }; 1 -> visible.sortedByDescending { names[it].lowercase() }; else -> visible }
+        }
         if (orderedVisible.isEmpty()) {
             tracksBox.addView(TextView(this).apply {
                 text = when {
                     filter == FILTER_FAVORITES -> "Aucun favori. Utilise le cœur à côté d'un titre."
+                    filter == FILTER_RECENT -> "Les titres écoutés apparaîtront ici automatiquement."
+                    filter == FILTER_RECOMMENDED -> "Ajoute des favoris ou écoute quelques titres pour créer tes recommandations locales."
                     filter == FILTER_PLAYLIST -> "Playlist « " + activePlaylistName + " » vide. Ajoute des titres avec le bouton +."
                     filter.startsWith(CATEGORY_PREFIX) -> "Cet univers ne contient aucun morceau."
                     else -> "Aucun titre. Utilise « Ajouter des musiques »."
@@ -1574,6 +1595,7 @@ class MainActivity : Activity() {
                 saveLibrary()
                 refreshTracks()
             })
+            line.addView(actionButton("↗") { shareAudio(tracks[index], names[index]) })
             // Les anciennes catégories restent conservées dans les sauvegardes pour compatibilité.
             line.addView(actionButton("✕") { removeTrack(index) })
             line.setBackgroundColor(LeafColour.SURFACE)
@@ -1581,6 +1603,17 @@ class MainActivity : Activity() {
             tracksBox.addView(View(this).apply { setBackgroundColor(LeafColour.BORDER) },
                 LinearLayout.LayoutParams(-1, 1))
         }
+    }
+
+    private fun shareAudio(uri: Uri, title: String) {
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = contentResolver.getType(uri) ?: "audio/*"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { startActivity(Intent.createChooser(share, "Partager « $title »")) }
+            .onFailure { status.text = "Partage impossible pour ce fichier : ${it.message ?: "erreur"}" }
     }
 
     private fun removeTrack(index: Int) {
@@ -1612,12 +1645,19 @@ class MainActivity : Activity() {
         val queueIndexes = if (index in playlistIndexes) playlistIndexes else tracks.indices.toList()
         val queuePosition = queueIndexes.indexOf(index).coerceAtLeast(0)
         currentIndex = index
+        val playedKey = tracks[index].toString()
+        playCounts[playedKey] = (playCounts[playedKey] ?: 0) + 1
+        lastPlayedAt[playedKey] = System.currentTimeMillis()
         val items = queueIndexes.map { i ->
+            val tags = readAudioTags(tracks[i])
             MediaItem.Builder()
                 .setUri(tracks[i])
-                .setMediaMetadata(MediaMetadata.Builder().setTitle(names[i]).setArtist("LeafSound").build())
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(names[i])
+                    .setArtist(tags.optString("artist").ifBlank { "Artiste inconnu" })
+                    .setAlbumTitle(tags.optString("album").ifBlank { "Album inconnu" }).build())
                 .build()
         }
+        saveLibrary()
         mediaController.setMediaItems(items, queuePosition, 0L)
         mediaController.prepare()
         mediaController.play()
@@ -1647,6 +1687,24 @@ class MainActivity : Activity() {
         else if (tracks.isNotEmpty()) play(if (currentIndex <= 0) tracks.lastIndex else currentIndex - 1)
     }
 
+    private fun readAudioTags(uri: Uri): JSONObject {
+        val key = uri.toString()
+        audioTags[key]?.let { return it }
+        val tags = JSONObject()
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(this, uri)
+            tags.put("artist", retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty())
+            tags.put("album", retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty())
+            tags.put("title", retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty())
+            tags.put("durationMs", retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L)
+        } catch (_: Exception) {
+            tags.put("artist", "").put("album", "").put("durationMs", 0L)
+        } finally { runCatching { retriever.release() } }
+        audioTags[key] = tags
+        return tags
+    }
+
     private fun loadLibrary() {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val savedUris = readStringArray(prefs.getString(KEY_URIS, null))
@@ -1662,6 +1720,14 @@ class MainActivity : Activity() {
             }
         }
         favorites.addAll(readStringArray(prefs.getString(KEY_FAVORITES, null)))
+        runCatching {
+            val counts = JSONObject(prefs.getString(KEY_PLAY_COUNTS, "{}") ?: "{}")
+            counts.keys().forEach { key -> playCounts[key] = counts.optInt(key, 0) }
+        }
+        runCatching {
+            val recent = JSONObject(prefs.getString(KEY_LAST_PLAYED, "{}") ?: "{}")
+            recent.keys().forEach { key -> lastPlayedAt[key] = recent.optLong(key, 0L) }
+        }
         val raw = prefs.getString(KEY_PLAYLISTS, null)
         if (!raw.isNullOrBlank()) try {
             val obj = org.json.JSONObject(raw)
@@ -1702,6 +1768,8 @@ class MainActivity : Activity() {
         downloadFolderUri = prefs.getString(KEY_DOWNLOAD_FOLDER, null)?.let { runCatching { Uri.parse(it) }.getOrNull() }
         val valid = tracks.map { it.toString() }.toSet()
         favorites.retainAll(valid)
+        playCounts.keys.retainAll(valid)
+        lastPlayedAt.keys.retainAll(valid)
         playlists.values.forEach { it.retainAll(valid) }
         categories.values.forEach { it.retainAll(valid) }
     }
@@ -1729,13 +1797,18 @@ class MainActivity : Activity() {
         }
         val savedCategoryIcons = JSONObject()
         categoryIcons.forEach { (name, emoji) -> savedCategoryIcons.put(name, emoji) }
+        val countsJson = JSONObject().apply { playCounts.forEach { (key, value) -> put(key, value) } }
+        val recentJson = JSONObject().apply { lastPlayedAt.forEach { (key, value) -> put(key, value) } }
         prefs.edit().putString(KEY_URIS, encode(tracks.map { it.toString() }))
             .putString(KEY_NAMES, encode(names)).putString(KEY_FAVORITES, encode(favorites))
             .putString(KEY_PLAYLISTS, savedLists.toString()).putString(KEY_ACTIVE_PLAYLIST, activePlaylistName)
             .putString(KEY_CATEGORIES, savedCategories.toString()).putString(KEY_CATEGORY_ICONS, savedCategoryIcons.toString())
             .putString(KEY_PLAYLIST_TREE, savedTree.toString()).putBoolean(KEY_TREE_INITIALIZED, true)
             .putString(KEY_CATEGORY_ORDER, JSONArray(categories.keys).toString())
-            .putString(KEY_ACTIVE_CATEGORY, activeCategoryName).apply()
+            .putString(KEY_ACTIVE_CATEGORY, activeCategoryName)
+            .putString(KEY_PLAY_COUNTS, countsJson.toString()).putString(KEY_LAST_PLAYED, recentJson.toString()).apply()
+        // Private rolling snapshot: updated with every library mutation; no cloud upload and no audio copy.
+        runCatching { File(filesDir, "LeafSound-autosave.json").writeText(buildBackupJson().toString(2), Charsets.UTF_8) }
     }
 
     override fun onDestroy() {
@@ -1761,6 +1834,8 @@ class MainActivity : Activity() {
         private const val KEY_URIS = "uris"
         private const val KEY_NAMES = "names"
         private const val KEY_FAVORITES = "favorites"
+        private const val KEY_PLAY_COUNTS = "play_counts"
+        private const val KEY_LAST_PLAYED = "last_played_at"
         private const val KEY_PLAYLISTS = "playlists"
         private const val KEY_ACTIVE_PLAYLIST = "active_playlist"
         private const val KEY_CATEGORIES = "music_categories"
@@ -1776,6 +1851,8 @@ class MainActivity : Activity() {
         private const val KEY_BOOKMARKS = "browser_bookmarks"
         private const val FILTER_ALL = "all"
         private const val FILTER_FAVORITES = "favorites"
+        private const val FILTER_RECENT = "recent"
+        private const val FILTER_RECOMMENDED = "recommended"
         private const val FILTER_PLAYLIST = "playlist"
         private const val CATEGORY_PREFIX = "category:"
     }
