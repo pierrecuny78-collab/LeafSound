@@ -46,6 +46,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 import java.io.File
+import java.io.FileOutputStream
+import android.util.AtomicFile
 import android.media.MediaMetadataRetriever
 import android.text.Editable
 import android.text.TextWatcher
@@ -1825,8 +1827,21 @@ class MainActivity : Activity() {
             .putString(KEY_CATEGORY_ORDER, JSONArray(categories.keys).toString())
             .putString(KEY_ACTIVE_CATEGORY, activeCategoryName)
             .putString(KEY_PLAY_COUNTS, countsJson.toString()).putString(KEY_LAST_PLAYED, recentJson.toString()).apply()
-        // Private rolling snapshot: updated with every library mutation; no cloud upload and no audio copy.
-        runCatching { File(filesDir, "LeafSound-autosave.json").writeText(buildBackupJson().toString(2), Charsets.UTF_8) }
+        // Private rolling snapshot: serialize the current state, then write atomically off the UI thread.
+        val snapshot = runCatching { buildBackupJson().toString(2) }.getOrNull()
+        if (snapshot != null) runCatching {
+            downloadExecutor.execute {
+                val atomic = AtomicFile(File(filesDir, "LeafSound-autosave.json"))
+                var stream: FileOutputStream? = null
+                try {
+                    stream = atomic.startWrite()
+                    stream.write(snapshot.toByteArray(Charsets.UTF_8))
+                    atomic.finishWrite(stream)
+                } catch (_: Exception) {
+                    stream?.let { atomic.failWrite(it) }
+                }
+            }
+        }
     }
 
     override fun onDestroy() {
