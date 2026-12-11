@@ -123,3 +123,10 @@ L'indexation des tags dépend des métadonnées intégrées et des autorisations
 - Les outils de bibliothèque (dossier SD, scan, ajout ponctuel, indexation et navigation artiste/album) sont regroupés dans un seul accès.
 - Les actions de chaque morceau sont regroupées dans un menu contextuel au lieu d'afficher plusieurs boutons côte à côte.
 - La hiérarchie proposée est : catégorie principale → sous-catégorie → playlists personnelles.
+
+
+## LeafSound 0.16.1 — affichage strict de la playlist active
+
+- Le bouton de gestion des morceaux ouvre directement la sélection de titres de la playlist active, sans basculer vers toute la bibliothèque.
+- Après l'ajout ou le retrait d'un titre depuis le menu contextuel, l'affichage revient à la playlist active (sauf si l'utilisateur travaille dans un univers/catégorie).
+- La liste principale reste donc cohérente avec la playlist sélectionnée ; « Toute la bibliothèque » reste un filtre volontaire et séparé.
