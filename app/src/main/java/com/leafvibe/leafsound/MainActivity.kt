@@ -109,6 +109,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         LeafColour.select(getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_THEME, "oasis") ?: "oasis")
         loadLibrary()
+        simplifyUntouchedDefaultTree()
         musicFolderUri = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_MUSIC_FOLDER, null)?.let { runCatching { Uri.parse(it) }.getOrNull() }
         if (playlists.isEmpty()) playlists["Ma playlist"] = linkedSetOf()
         if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_TREE_INITIALIZED, false)) seedPlaylistTree()
@@ -327,12 +328,7 @@ class MainActivity : Activity() {
         selectedPlaylist.addView(selectedPlaylistButton, LinearLayout.LayoutParams(0, -2, 1.25f))
         selectedPlaylist.addView(actionButton("⚙") { showMusicSettings() }, LinearLayout.LayoutParams(0, -2, 0.45f))
         page.addView(selectedPlaylist)
-        page.addView(actionButton("＋ Choisir le dossier musical SD (une seule fois)") { chooseMusicFolder() })
-        page.addView(actionButton("↻ Rechercher les nouveaux morceaux") { scanWatchedMusicFolder(forceMessage = true) })
-        page.addView(actionButton("＋ Ajouter des fichiers ponctuellement") { chooseAudio() })
-        page.addView(actionButton("📁 Voir les emplacements des titres") { showStorageLocations() })
-        page.addView(actionButton("♫ Indexer artistes, albums et doublons") { indexLibraryMetadata() })
-        page.addView(actionButton("☷ Explorer par artiste ou album") { showArtistAlbumBrowser() })
+        page.addView(actionButton("📚 Bibliothèque · dossiers, ajout et indexation") { showLibraryTools() })
         searchField = EditText(this).apply {
             hint = "Rechercher un titre…"
             setHintTextColor(LeafColour.SAND_BROWN)
@@ -388,6 +384,27 @@ class MainActivity : Activity() {
         tracksBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         addScrollable(page, tracksBox)
         return page
+    }
+
+    private fun showLibraryTools() {
+        val actions = arrayOf(
+            "Choisir / changer le dossier musical SD",
+            "Rechercher les nouveaux morceaux",
+            "Ajouter des fichiers ponctuellement",
+            "Voir les emplacements des titres",
+            "Indexer artistes, albums et doublons",
+            "Explorer par artiste ou album"
+        )
+        AlertDialog.Builder(this).setTitle("Bibliothèque musicale").setItems(actions) { _, choice ->
+            when (choice) {
+                0 -> chooseMusicFolder()
+                1 -> scanWatchedMusicFolder(forceMessage = true)
+                2 -> chooseAudio()
+                3 -> showStorageLocations()
+                4 -> indexLibraryMetadata()
+                5 -> showArtistAlbumBrowser()
+            }
+        }.show()
     }
 
     private fun buildUniversPage(): View {
@@ -488,7 +505,14 @@ class MainActivity : Activity() {
     }
 
     private fun seedPlaylistTree() {
-        val seed = linkedMapOf(
+        // Keep the starting library intentionally small; users build their own tree as needed.
+        listOf("Rap & Hip-Hop", "Électronique", "Pop", "Rock & Metal", "Jazz & Blues", "Autres")
+            .forEach { category -> playlistTree[category] = linkedMapOf() }
+        saveLibrary()
+    }
+
+    private fun simplifyUntouchedDefaultTree() {
+        val legacy = linkedMapOf(
             "Rap & Hip-Hop" to listOf("Rap français", "Rap américain", "Trap", "Drill", "Boom Bap", "Phonk"),
             "Électronique" to listOf("House", "Techno", "Trance", "Drum and Bass", "Dubstep", "Ambient"),
             "Pop" to listOf("Pop internationale", "K-Pop", "J-Pop", "Indie Pop", "Synth-Pop"),
@@ -508,12 +532,17 @@ class MainActivity : Activity() {
             "Enfants & Éducatif" to listOf("Comptines", "Berceuses", "Musique éducative"),
             "Instrumental & Acoustique" to listOf("Piano", "Guitare acoustique", "A Cappella", "Instrumental")
         )
-        seed.forEach { (category, subcategories) ->
-            playlistTree[category] = linkedMapOf<String, LinkedHashSet<String>>().apply {
-                subcategories.forEach { put(it, linkedSetOf()) }
+        val isUntouchedSeed = playlistTree.keys == legacy.keys &&
+            legacy.all { (category, children) ->
+                val actual = playlistTree[category] ?: return@all false
+                actual.keys == children.toSet() && actual.values.all { it.isEmpty() }
             }
+        if (isUntouchedSeed) {
+            playlistTree.clear()
+            listOf("Rap & Hip-Hop", "Électronique", "Pop", "Rock & Metal", "Jazz & Blues", "Autres")
+                .forEach { playlistTree[it] = linkedMapOf() }
+            saveLibrary()
         }
-        saveLibrary()
     }
 
     private fun createTreeCategory() {
