@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+// LeafSound 0.16.0 — catégorie → sous-catégorie → playlists personnelles.
 android {
     namespace = "com.leafvibe.leafsound"
     compileSdk = 36
