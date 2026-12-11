@@ -95,6 +95,14 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
+    // Garder le service de lecture actif lorsque l'utilisateur retire seulement l'écran
+    // de LeafSound des applications récentes pendant qu'un morceau joue.
+    override fun onTaskRemoved(rootIntent: android.content.Intent?) {
+        val activePlayer = mediaSession?.player
+        if (activePlayer?.isPlaying == true) return
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         mediaSession?.run {
             player.release()
