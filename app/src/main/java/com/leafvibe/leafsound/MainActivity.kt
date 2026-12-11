@@ -579,7 +579,7 @@ class MainActivity : Activity() {
             status.text = "Playlist créée. Ajoute d'abord des morceaux à la bibliothèque."
             return
         }
-        val selected = playlists.getOrPut(name) { linkedSetOf() }
+        val selected = linkedSetOf<String>().apply { addAll(playlists[name].orEmpty()) }
         val checked = BooleanArray(tracks.size) { selected.contains(tracks[it].toString()) }
         AlertDialog.Builder(this).setTitle("Ajouter des morceaux · $name")
             .setMultiChoiceItems(labels, checked) { _, index, isChecked ->
@@ -587,6 +587,7 @@ class MainActivity : Activity() {
                 else selected.remove(tracks[index].toString())
             }
             .setPositiveButton("Enregistrer") { _, _ ->
+                playlists[name] = selected
                 activePlaylistName = name
                 filter = FILTER_PLAYLIST
                 saveLibrary()
