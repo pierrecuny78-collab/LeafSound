@@ -1672,35 +1672,52 @@ class MainActivity : Activity() {
                 setOnClickListener { play(index) }
             }
             line.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-            line.addView(actionButton(if (favorites.contains(uriKey)) "♥" else "♡") {
-                if (!favorites.add(uriKey)) favorites.remove(uriKey)
-                saveLibrary()
-                refreshTracks()
-            })
-            line.addView(actionButton(if (filter.startsWith(CATEGORY_PREFIX)) {
-                if (categories[filter.removePrefix(CATEGORY_PREFIX)]?.contains(uriKey) == true) "−" else "+"
-            } else {
-                if (playlists[activePlaylistName]?.contains(uriKey) == true) "−" else "+"
-            }) {
-                if (filter.startsWith(CATEGORY_PREFIX)) {
-                    val categoryName = filter.removePrefix(CATEGORY_PREFIX)
-                    val selected = categories.getOrPut(categoryName) { linkedSetOf() }
-                    if (!selected.add(uriKey)) selected.remove(uriKey)
-                } else {
-                    val selected = playlists.getOrPut(activePlaylistName) { linkedSetOf() }
-                    if (!selected.add(uriKey)) selected.remove(uriKey)
-                }
-                saveLibrary()
-                refreshTracks()
-            })
-            line.addView(actionButton("↗") { shareAudio(tracks[index], names[index]) })
-            // Les anciennes catégories restent conservées dans les sauvegardes pour compatibilité.
-            line.addView(actionButton("✕") { removeTrack(index) })
+            line.addView(actionButton("⋮") { showTrackActions(index) })
             line.setBackgroundColor(LeafColour.SURFACE)
             tracksBox.addView(line)
             tracksBox.addView(View(this).apply { setBackgroundColor(LeafColour.BORDER) },
                 LinearLayout.LayoutParams(-1, 1))
         }
+    }
+
+    private fun showTrackActions(index: Int) {
+        if (index !in tracks.indices) return
+        val uriKey = tracks[index].toString()
+        val isFavorite = favorites.contains(uriKey)
+        val isInCurrent = if (filter.startsWith(CATEGORY_PREFIX)) {
+            categories[filter.removePrefix(CATEGORY_PREFIX)]?.contains(uriKey) == true
+        } else playlists[activePlaylistName]?.contains(uriKey) == true
+        val actions = arrayOf(
+            if (isFavorite) "Retirer des favoris" else "Ajouter aux favoris",
+            if (isInCurrent) "Retirer de la sélection actuelle" else "Ajouter à la sélection actuelle",
+            "Partager le morceau",
+            "Retirer de la bibliothèque"
+        )
+        AlertDialog.Builder(this).setTitle(names[index]).setItems(actions) { _, choice ->
+            when (choice) {
+                0 -> {
+                    if (!favorites.add(uriKey)) favorites.remove(uriKey)
+                    saveLibrary(); refreshTracks()
+                }
+                1 -> {
+                    if (filter.startsWith(CATEGORY_PREFIX)) {
+                        val category = filter.removePrefix(CATEGORY_PREFIX)
+                        val selected = categories.getOrPut(category) { linkedSetOf() }
+                        if (!selected.add(uriKey)) selected.remove(uriKey)
+                    } else {
+                        val selected = playlists.getOrPut(activePlaylistName) { linkedSetOf() }
+                        if (!selected.add(uriKey)) selected.remove(uriKey)
+                    }
+                    saveLibrary(); refreshTracks()
+                }
+                2 -> shareAudio(tracks[index], names[index])
+                3 -> AlertDialog.Builder(this)
+                    .setMessage("Retirer ce morceau de la bibliothèque ? Le fichier original ne sera pas supprimé.")
+                    .setNegativeButton("Annuler", null)
+                    .setPositiveButton("Retirer") { _, _ -> removeTrack(index) }
+                    .show()
+            }
+        }.show()
     }
 
     private fun shareAudio(uri: Uri, title: String) {
