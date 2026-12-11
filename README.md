@@ -72,3 +72,13 @@ Ce dépôt constitue le point de départ documentaire. Les modules et fonctions 
 ## Documentation
 - [Spécification LeafSync — Shazam ↔ Spotify](docs/LEAFSYNC_SHAZAM_SPOTIFY.md)
 - [Lecteur, studio, instruments, apprentissage et algorave](docs/LEAFSOUND_AUDIO_STUDIO.md)
+
+
+## LeafSound 0.13 — audio continu, Bluetooth et playlists hiérarchiques
+
+- Moteur audio indépendant de l'écran principal via MediaSessionService.
+- Gestion du focus audio Android, des interruptions et de la déconnexion des écouteurs avec ExoPlayer.
+- Notification multimédia Android avec commandes de lecture, accès à l'application, playlist suivante et aléatoire sur les interfaces compatibles.
+- Détection des sorties audio Bluetooth A2DP/BLE, filaires et USB ; la sélection de la sortie reste contrôlée par Android.
+- Bibliothèque organisée par catégorie, sous-catégorie et playlists associées, avec sauvegarde JSON.
+- Réglages d'aide pour les notifications Android et l'optimisation batterie Samsung.
