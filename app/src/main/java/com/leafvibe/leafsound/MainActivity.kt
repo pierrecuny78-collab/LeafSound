@@ -572,7 +572,7 @@ class MainActivity : Activity() {
             saveLibrary()
             refreshTracks()
             refreshUniversPage()
-            choosePlaylistTracks(name)
+            managePlaylistContents(name)
         }
     }
 
@@ -833,8 +833,8 @@ class MainActivity : Activity() {
                     val names = playlists.keys.toTypedArray()
                     AlertDialog.Builder(this).setTitle("Choisir").setItems(names) { _, i -> activePlaylistName = names[i]; saveLibrary(); setFilter(FILTER_PLAYLIST) }.show()
                 }
-                2 -> editPlaylistName("Renommer", activePlaylistName) { name -> if (name.isNotBlank() && (name == activePlaylistName || !playlists.containsKey(name))) { val data = playlists.remove(activePlaylistName) ?: linkedSetOf(); playlists[name] = data; activePlaylistName = name; saveLibrary(); refreshTracks() } }
-                3 -> if (playlists.size > 1) AlertDialog.Builder(this).setMessage("Supprimer cette playlist ? Les fichiers audio restent intacts.").setNegativeButton("Annuler", null).setPositiveButton("Supprimer") { _, _ -> playlists.remove(activePlaylistName); activePlaylistName = playlists.keys.first(); saveLibrary(); refreshTracks() }.show() else status.text = "Il faut conserver une playlist."
+                2 -> editPlaylistName("Renommer", activePlaylistName) { name -> if (name.isNotBlank() && (name == activePlaylistName || !playlists.containsKey(name))) { val oldName = activePlaylistName; val data = playlists.remove(oldName) ?: linkedSetOf(); playlists[name] = data; playlistFolderUris.remove(oldName)?.let { playlistFolderUris[name] = it }; activePlaylistName = name; saveLibrary(); refreshTracks() } }
+                3 -> if (playlists.size > 1) AlertDialog.Builder(this).setMessage("Supprimer cette playlist ? Les fichiers audio restent intacts.").setNegativeButton("Annuler", null).setPositiveButton("Supprimer") { _, _ -> playlists.remove(activePlaylistName); playlistFolderUris.remove(activePlaylistName); activePlaylistName = playlists.keys.first(); saveLibrary(); refreshTracks() }.show() else status.text = "Il faut conserver une playlist."
             }
         }.setNegativeButton("Fermer", null).show()
     }
